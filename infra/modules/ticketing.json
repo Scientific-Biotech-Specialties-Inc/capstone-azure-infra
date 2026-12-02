@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "12179390255224448930"
+      "templateHash": "13907731820915746510"
     }
   },
   "functions": [
@@ -265,6 +265,14 @@
       {
         "name": "QUEUE_CONNECTION",
         "value": "redis"
+      },
+      {
+        "name": "BROADCAST_DRIVER",
+        "value": "log"
+      },
+      {
+        "name": "LOG_CHANNEL",
+        "value": "stderr"
       },
       {
         "name": "JWT_SECRET",

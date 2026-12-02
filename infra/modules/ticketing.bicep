@@ -121,6 +121,11 @@ var commonEnv = [
   { name: 'AUTH_REDIS_HOST', value: redisHost }
   { name: 'CACHE_DRIVER', value: 'redis' }
   { name: 'QUEUE_CONNECTION', value: 'redis' }
+  // BROADCAST_DRIVER=reverb points at a Reverb server that does not exist in Container Apps, and
+  // ShouldBroadcastNow events (e.g. TicketChanged) then return 500 after the row is saved.
+  // LOG_CHANNEL=stack writes to a file only, so errors never reach `az containerapp logs`.
+  { name: 'BROADCAST_DRIVER', value: 'log' }
+  { name: 'LOG_CHANNEL', value: 'stderr' }
   { name: 'JWT_SECRET', secretRef: 'jwt-secret' }
   { name: 'INTERNAL_TOKEN', secretRef: 'internal-encryption-key' }
   { name: 'INTERNAL_SERVICE_SECRET', secretRef: 'internal-encryption-key' }
