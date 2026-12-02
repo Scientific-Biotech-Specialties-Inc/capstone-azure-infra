@@ -129,7 +129,7 @@ module stores 'modules/stores.bicep' = if (deployStores) {
     registryPassword: registryPassword
     mysqlRootPassword: mysqlRootPassword
     postgresPassword: postgresPassword
-    mysqlImage: '${imgPrefix}mysql-init:${imageTag}'
+    mysqlImage: registryMode == 'acr' ? '${imgPrefix}mysql-init:${imageTag}' : 'docker.io/library/mysql:8.0'
   }
 }
 

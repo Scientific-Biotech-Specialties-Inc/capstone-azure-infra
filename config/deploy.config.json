@@ -26,8 +26,8 @@
     "subgroups":  {
                       "serms":  {
                                     "mode":  "internal",
-                                    "webUrl":  "http://serms-web.ashyisland-db3cde0b.eastasia.azurecontainerapps.io",
-                                    "apiUrl":  "http://serms-api.ashyisland-db3cde0b.eastasia.azurecontainerapps.io"
+                                    "webUrl":  "http://serms-web.purplebay-1549cd6c.eastasia.azurecontainerapps.io",
+                                    "apiUrl":  "http://serms-api.purplebay-1549cd6c.eastasia.azurecontainerapps.io"
                                 },
                       "prs":  {
                                   "mode":  "external",
@@ -36,18 +36,18 @@
                               },
                       "cms":  {
                                   "mode":  "external",
-                                  "webUrl":  "",
-                                  "vendorUrl":  "",
-                                  "contractUrl":  "",
-                                  "searchUrl":  "",
-                                  "notificationUrl":  "",
-                                  "aiUrl":  "",
-                                  "analyticsUrl":  ""
+                                  "webUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "vendorUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "contractUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "searchUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "notificationUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "aiUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "analyticsUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io"
                               },
                       "ticketing":  {
                                         "mode":  "external",
-                                        "webUrl":  "",
-                                        "gatewayUrl":  ""
+                                        "webUrl":  "https://ticketing-web.bravecoast-9e1fd851.eastasia.azurecontainerapps.io",
+                                        "gatewayUrl":  "https://ticketing-gateway.bravecoast-9e1fd851.eastasia.azurecontainerapps.io"
                                     }
                   },
     "externalServices":  {

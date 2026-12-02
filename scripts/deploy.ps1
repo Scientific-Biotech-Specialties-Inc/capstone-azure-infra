@@ -315,9 +315,11 @@ $allParams["supabaseEndpoint"]   = if ($ext.supabaseEndpoint) { $ext.supabaseEnd
 $allParams["brevoBaseUrl"]       = if ($ext.brevoBaseUrl) { $ext.brevoBaseUrl } else { "https://api.brevo.com/v3" }
 $allParams["brevoWebhookHeader"] = if ($ext.brevoWebhookHeader) { $ext.brevoWebhookHeader } else { "X-Brevo-Webhook-Secret" }
 
-# Ingest secrets
+# Ingest secrets (skip ghcrUsername/ghcrToken which are already mapped to registryUser/registryPassword)
 foreach ($p in $secrets.PSObject.Properties) {
-    if (-not $p.Name.StartsWith('//')) { $allParams[$p.Name] = $p.Value }
+    if (-not $p.Name.StartsWith('//') -and $p.Name -notin @('ghcrUsername', 'ghcrToken')) {
+        $allParams[$p.Name] = $p.Value
+    }
 }
 
 $inner = @{}
