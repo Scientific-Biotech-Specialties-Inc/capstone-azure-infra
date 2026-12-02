@@ -312,7 +312,9 @@ resource authWorker 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'APP_ENV', value: 'production' }
             { name: 'APP_KEY', secretRef: 'app-key' }
             { name: 'INTERNAL_ENCRYPTION_KEY', secretRef: 'encryption-key' }
+            { name: 'DB_CONNECTION', value: 'mysql' }
             { name: 'DB_HOST', value: mysqlHost }
+            { name: 'DB_PORT', value: mysqlPort }
             { name: 'DB_DATABASE', value: 'capstone_auth' }
             { name: 'DB_USERNAME', value: 'root' }
             { name: 'DB_PASSWORD', secretRef: 'db-password' }
@@ -321,6 +323,7 @@ resource authWorker 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'REDIS_PORT', value: redisPort }
             { name: 'REDIS_PASSWORD', value: '' }
             { name: 'REDIS_PREFIX', value: 'auth-' }
+            { name: 'CACHE_STORE', value: 'redis' }
             { name: 'QUEUE_CONNECTION', value: 'redis' }
             { name: 'MAIL_PASSWORD', secretRef: 'mail-password' }
           ], commonEmailEnv)
