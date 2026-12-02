@@ -4,8 +4,8 @@
   "metadata": {
     "_generator": {
       "name": "bicep",
-      "version": "0.46.1.21595",
-      "templateHash": "9530250640934596767"
+      "version": "0.49.2.45890",
+      "templateHash": "5243876682314304183"
     }
   },
   "parameters": {
@@ -61,14 +61,125 @@
     "mongoImage": {
       "type": "string",
       "defaultValue": "docker.io/library/mongo:7"
+    },
+    "persistMysql": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Keep MySQL data on an Azure File Share so it survives stop/restart/scale-to-zero. Disable if MySQL fails to start on the share."
+      }
+    },
+    "persistMongo": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Keep MongoDB data on an Azure File Share so it survives stop/restart/scale-to-zero. Disable if MongoDB fails to start on the share."
+      }
+    },
+    "dataShareQuotaGiB": {
+      "type": "int",
+      "defaultValue": 5,
+      "metadata": {
+        "description": "Size of each database file share in GiB."
+      }
     }
   },
   "variables": {
-    "hasRegistry": "[and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser'))))]",
-    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', parameters('registryServer'), 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
-    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]"
+    "hasRegistry": "[and(and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser')))), not(empty(parameters('registryPassword'))))]",
+    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', split(parameters('registryServer'), '/')[0], 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
+    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]",
+    "persistAny": "[or(parameters('persistMysql'), parameters('persistMongo'))]",
+    "storageAccountName": "[format('capst{0}', uniqueString(subscription().subscriptionId, resourceGroup().id))]",
+    "managedEnvironmentName": "[last(split(parameters('managedEnvironmentId'), '/'))]",
+    "dbMountOptions": "uid=999,gid=999,dir_mode=0750,file_mode=0640,mfsymlinks,nobrl,cache=none"
   },
   "resources": [
+    {
+      "condition": "[variables('persistAny')]",
+      "type": "Microsoft.Storage/storageAccounts",
+      "apiVersion": "2023-05-01",
+      "name": "[variables('storageAccountName')]",
+      "location": "[parameters('location')]",
+      "kind": "StorageV2",
+      "sku": {
+        "name": "Standard_LRS"
+      },
+      "properties": {
+        "minimumTlsVersion": "TLS1_2",
+        "allowBlobPublicAccess": false,
+        "supportsHttpsTrafficOnly": true,
+        "allowSharedKeyAccess": true
+      }
+    },
+    {
+      "condition": "[variables('persistAny')]",
+      "type": "Microsoft.Storage/storageAccounts/fileServices",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}', variables('storageAccountName'), 'default')]",
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName'))]"
+      ]
+    },
+    {
+      "condition": "[parameters('persistMysql')]",
+      "type": "Microsoft.Storage/storageAccounts/fileServices/shares",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', variables('storageAccountName'), 'default', 'mysql-data')]",
+      "properties": {
+        "shareQuota": "[parameters('dataShareQuotaGiB')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/fileServices', variables('storageAccountName'), 'default')]"
+      ]
+    },
+    {
+      "condition": "[parameters('persistMongo')]",
+      "type": "Microsoft.Storage/storageAccounts/fileServices/shares",
+      "apiVersion": "2023-05-01",
+      "name": "[format('{0}/{1}/{2}', variables('storageAccountName'), 'default', 'mongo-data')]",
+      "properties": {
+        "shareQuota": "[parameters('dataShareQuotaGiB')]"
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/fileServices', variables('storageAccountName'), 'default')]"
+      ]
+    },
+    {
+      "condition": "[parameters('persistMysql')]",
+      "type": "Microsoft.App/managedEnvironments/storages",
+      "apiVersion": "2024-03-01",
+      "name": "[format('{0}/{1}', variables('managedEnvironmentName'), 'mysql-data')]",
+      "properties": {
+        "azureFile": {
+          "accountName": "[variables('storageAccountName')]",
+          "accountKey": "[listKeys(resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName')), '2023-05-01').keys[0].value]",
+          "shareName": "mysql-data",
+          "accessMode": "ReadWrite"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/fileServices/shares', variables('storageAccountName'), 'default', 'mysql-data')]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName'))]"
+      ]
+    },
+    {
+      "condition": "[parameters('persistMongo')]",
+      "type": "Microsoft.App/managedEnvironments/storages",
+      "apiVersion": "2024-03-01",
+      "name": "[format('{0}/{1}', variables('managedEnvironmentName'), 'mongo-data')]",
+      "properties": {
+        "azureFile": {
+          "accountName": "[variables('storageAccountName')]",
+          "accountKey": "[listKeys(resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName')), '2023-05-01').keys[0].value]",
+          "shareName": "mongo-data",
+          "accessMode": "ReadWrite"
+        }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.Storage/storageAccounts/fileServices/shares', variables('storageAccountName'), 'default', 'mongo-data')]",
+        "[resourceId('Microsoft.Storage/storageAccounts', variables('storageAccountName'))]"
+      ]
+    },
     {
       "type": "Microsoft.App/containerApps",
       "apiVersion": "2024-03-01",
@@ -113,15 +224,20 @@
                   "name": "MYSQL_PASSWORD",
                   "secretRef": "root-password"
                 }
-              ]
+              ],
+              "volumeMounts": "[if(parameters('persistMysql'), createArray(createObject('volumeName', 'mysql-data', 'mountPath', '/var/lib/mysql')), createArray())]"
             }
           ],
+          "volumes": "[if(parameters('persistMysql'), createArray(createObject('name', 'mysql-data', 'storageType', 'AzureFile', 'storageName', 'mysql-data', 'mountOptions', variables('dbMountOptions'))), createArray())]",
           "scale": {
             "minReplicas": "[parameters('minReplicas')]",
             "maxReplicas": 1
           }
         }
-      }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments/storages', variables('managedEnvironmentName'), 'mysql-data')]"
+      ]
     },
     {
       "type": "Microsoft.App/containerApps",
@@ -235,15 +351,20 @@
               "resources": {
                 "cpu": "[json('0.5')]",
                 "memory": "1.0Gi"
-              }
+              },
+              "volumeMounts": "[if(parameters('persistMongo'), createArray(createObject('volumeName', 'mongo-data', 'mountPath', '/data/db')), createArray())]"
             }
           ],
+          "volumes": "[if(parameters('persistMongo'), createArray(createObject('name', 'mongo-data', 'storageType', 'AzureFile', 'storageName', 'mongo-data', 'mountOptions', variables('dbMountOptions'))), createArray())]",
           "scale": {
             "minReplicas": "[parameters('minReplicas')]",
             "maxReplicas": 1
           }
         }
-      }
+      },
+      "dependsOn": [
+        "[resourceId('Microsoft.App/managedEnvironments/storages', variables('managedEnvironmentName'), 'mongo-data')]"
+      ]
     }
   ],
   "outputs": {
@@ -262,6 +383,10 @@
     "mongoFqdn": {
       "type": "string",
       "value": "shared-mongo"
+    },
+    "dataStorageAccountName": {
+      "type": "string",
+      "value": "[if(variables('persistAny'), variables('storageAccountName'), '')]"
     }
   }
 }

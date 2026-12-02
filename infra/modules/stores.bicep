@@ -20,10 +20,10 @@ param registryUser string = ''
 @secure()
 param registryPassword string = ''
 
-var hasRegistry = !empty(registryServer) && !empty(registryUser)
+var hasRegistry = !empty(registryServer) && !empty(registryUser) && !empty(registryPassword)
 var registryConfig = hasRegistry ? [
   {
-    server: registryServer
+    server: split(registryServer, '/')[0]
     username: registryUser
     passwordSecretRef: 'reg-pass'
   }
@@ -38,10 +38,10 @@ param postgresImage string = 'docker.io/pgvector/pgvector:pg16'
 param mongoImage string = 'docker.io/library/mongo:7'
 
 @description('Keep MySQL data on an Azure File Share so it survives stop/restart/scale-to-zero. Disable if MySQL fails to start on the share.')
-param persistMysql bool = true
+param persistMysql bool = false
 
 @description('Keep MongoDB data on an Azure File Share so it survives stop/restart/scale-to-zero. Disable if MongoDB fails to start on the share.')
-param persistMongo bool = true
+param persistMongo bool = false
 
 @description('Size of each database file share in GiB.')
 param dataShareQuotaGiB int = 5

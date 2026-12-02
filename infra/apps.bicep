@@ -15,9 +15,6 @@ param registryMode string = 'ghcr'
 @description('GHCR organization or ACR login server.')
 param registryServer string = ''
 
-@description('Registry org/repo prefix for image paths (e.g. ghcr.io/scientific-biotech-specialties-inc).')
-param registryOrg string = ''
-
 @description('Registry username (optional for public GHCR, required for private/ACR).')
 param registryUser string = ''
 
@@ -27,6 +24,9 @@ param registryPassword string = ''
 
 @description('Image tag to deploy. Default latest.')
 param imageTag string = 'latest'
+
+@description('Image tag for CMS images. Set to the published CMS commit SHA for bootstrap.')
+param cmsImageTag string = imageTag
 
 @description('Minimum replicas for Web/API apps. 0 = serverless scale-to-zero, 1 = warm.')
 param minReplicas int = 0
@@ -41,6 +41,9 @@ param deployOcr bool = true
 param deployPrs bool = false
 param deployCms bool = false
 param deployTicketing bool = false
+
+@description('Keep shared-mysql / shared-mongo data on Azure Files volumes (stores.bicep). Opt-in: switching it on restarts both databases onto empty shares once. deploy.ps1 -PersistDatabases sets it, and keeps it on once the volumes exist.')
+param persistDatabases bool = false
 
 // ---------------------------------------------------------------------------
 // Secure secrets
@@ -73,6 +76,14 @@ param mailPassword string = ''
 param brevoWebhookSecret string = ''
 @secure()
 param authPublicKey string = ''
+@secure()
+param cmsAppKey string = ''
+@secure()
+param cmsFieldEncryptionKey string = ''
+@secure()
+param cmsPostgresPassword string = ''
+@secure()
+param cmsMeilisearchKey string = ''
 
 // ---------------------------------------------------------------------------
 // External / Third-party non-secret configuration
@@ -83,14 +94,21 @@ param supabaseRegion string = ''
 param supabaseEndpoint string = ''
 param brevoBaseUrl string = 'https://api.brevo.com/v3'
 param brevoWebhookHeader string = 'X-Brevo-Webhook-Secret'
-param brevoTemplateWelcomeId string = '1'
-param brevoTemplateResetId string = '2'
-param brevoTemplateVerificationId string = '3'
-param brevoTemplateConfirmationId string = '4'
-// Placeholder only: the real sender lives in secrets.prod.json (mailFromAddress), out of this public repo.
+param mailMailer string = 'log'
 param mailFromAddress string = 'noreply@sbsi.tech'
 param mailFromName string = 'SBSI'
+param emailNotificationsProvider string = 'brevo'
+param frontendUrl string = 'https://sbsi.tech'
+param customDomainHostname string = ''
+param customDomainCertificateId string = ''
+param brevoTemplateWelcome string = '4'
+param brevoTemplateReset string = '5'
+param brevoTemplateVerify string = '6'
+param brevoTemplateChanged string = '7'
 param vendorManagementUrl string = ''
+param cmsPostgresUsername string = ''
+param cmsMeilisearchUrl string = ''
+param externalAuthUrl string = 'https://auth-proxy.ashyisland-db3cde0b.eastasia.azurecontainerapps.io'
 
 // ---------------------------------------------------------------------------
 // External subgroup URLs (used when subgroups are deployed on other subscriptions)
@@ -123,7 +141,8 @@ resource managedEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' exist
 }
 
 // Compute image prefix
-var imgPrefix = registryMode == 'acr' && !empty(acrName) ? '${acrName}.azurecr.io/' : (!empty(registryOrg) ? '${registryOrg}/' : (!empty(registryServer) ? '${registryServer}/' : ''))
+var imgPrefix = registryMode == 'acr' && !empty(acrName) ? '${acrName}.azurecr.io/' : (!empty(registryServer) ? '${registryServer}/' : '')
+var cleanRegistryServer = !empty(registryServer) ? split(registryServer, '/')[0] : ''
 
 // ---------------------------------------------------------------------------
 // 1. Data Stores Module (Shared MySQL, Redis, Postgres, MongoDB)
@@ -134,12 +153,14 @@ module stores 'modules/stores.bicep' = if (deployStores) {
     location: location
     managedEnvironmentId: managedEnvironment.id
     minReplicas: 1 // Data stores keep 1 replica while active to retain in-memory state
-    registryServer: registryServer
-    registryUser: registryUser
-    registryPassword: registryPassword
+    registryServer: registryMode == 'acr' ? cleanRegistryServer : ''
+    registryUser: registryMode == 'acr' ? registryUser : ''
+    registryPassword: registryMode == 'acr' ? registryPassword : ''
     mysqlRootPassword: mysqlRootPassword
     postgresPassword: postgresPassword
-    mysqlImage: 'docker.io/library/mysql:8.0'
+    mysqlImage: registryMode == 'acr' ? '${imgPrefix}mysql-init:${imageTag}' : 'docker.io/library/mysql:8.0'
+    persistMysql: persistDatabases
+    persistMongo: persistDatabases
   }
 }
 
@@ -157,7 +178,7 @@ module serms 'modules/serms.bicep' = if (deploySerms) {
     location: location
     managedEnvironmentId: managedEnvironment.id
     minReplicas: minReplicas
-    registryServer: registryServer
+    registryServer: cleanRegistryServer
     registryUser: registryUser
     registryPassword: registryPassword
     sermsWebImage: '${imgPrefix}serms-web:${imageTag}'
@@ -188,7 +209,7 @@ module ocr 'modules/ocr.bicep' = if (deployOcr) {
     location: location
     managedEnvironmentId: managedEnvironment.id
     minReplicas: minReplicas
-    registryServer: registryServer
+    registryServer: cleanRegistryServer
     registryUser: registryUser
     registryPassword: registryPassword
     ocrApiImage: '${imgPrefix}ocr-api:${imageTag}'
@@ -212,7 +233,7 @@ module prs 'modules/prs.bicep' = if (deployPrs) {
     location: location
     managedEnvironmentId: managedEnvironment.id
     minReplicas: minReplicas
-    registryServer: registryServer
+    registryServer: cleanRegistryServer
     registryUser: registryUser
     registryPassword: registryPassword
     prsWebImage: '${imgPrefix}prs-web:${imageTag}'
@@ -236,17 +257,27 @@ module cms 'modules/cms.bicep' = if (deployCms) {
     location: location
     managedEnvironmentId: managedEnvironment.id
     minReplicas: minReplicas
-    registryServer: registryServer
+    registryServer: cleanRegistryServer
     registryUser: registryUser
     registryPassword: registryPassword
-    cmsWebImage: '${imgPrefix}cms-web:${imageTag}'
-    cmsBackendImage: '${imgPrefix}cms-backend:${imageTag}'
+    cmsWebImage: '${imgPrefix}cms-web:${cmsImageTag}'
+    cmsBackendImagePrefix: imgPrefix
+    cmsBackendImageTag: cmsImageTag
     mysqlPassword: mysqlRootPassword
     jwtSecret: jwtSecret
-    internalEncryptionKey: internalEncryptionKey
+    internalServiceSecret: internalEncryptionKey
+    appKey: !empty(cmsAppKey) ? cmsAppKey : 'base64:c1NtUjM1UGxhY2Vob2xkZXJLZXkxMjM0NTY3ODkwMTI='
+    fieldEncryptionKey: !empty(cmsFieldEncryptionKey) ? cmsFieldEncryptionKey : internalEncryptionKey
+    postgresPassword: !empty(cmsPostgresPassword) ? cmsPostgresPassword : postgresPassword
+    meilisearchKey: !empty(cmsMeilisearchKey) ? cmsMeilisearchKey : internalEncryptionKey
     mysqlHost: activeMysqlHost
     redisHost: activeRedisHost
-    authServiceUrl: 'http://auth-api'
+    postgresHost: activePostgresHost
+    postgresUsername: !empty(cmsPostgresUsername) ? cmsPostgresUsername : 'ocr_user'
+    mongoHost: activeMongoHost
+    meilisearchUrl: cmsMeilisearchUrl
+    authServiceUrl: deployAuth ? 'http://auth-api/api' : '${externalAuthUrl}/api'
+    defaultDomain: managedEnvironment.properties.defaultDomain
   }
 }
 
@@ -277,7 +308,7 @@ module ticketing 'modules/ticketing.bicep' = if (deployTicketing) {
     location: location
     managedEnvironmentId: managedEnvironment.id
     minReplicas: minReplicas
-    registryServer: registryServer
+    registryServer: cleanRegistryServer
     registryUser: registryUser
     registryPassword: registryPassword
     ticketingWebImage: '${imgPrefix}ticketing-web:${ticketingImageTag}'
@@ -333,7 +364,7 @@ module auth 'modules/auth.bicep' = if (deployAuth) {
     location: location
     managedEnvironmentId: managedEnvironment.id
     minReplicas: minReplicas
-    registryServer: registryServer
+    registryServer: cleanRegistryServer
     registryUser: registryUser
     registryPassword: registryPassword
     authProxyImage: '${imgPrefix}auth-proxy:${imageTag}'
@@ -349,12 +380,17 @@ module auth 'modules/auth.bicep' = if (deployAuth) {
     brevoBaseUrl: brevoBaseUrl
     brevoWebhookSecret: brevoWebhookSecret
     brevoWebhookHeader: brevoWebhookHeader
-    brevoTemplateWelcomeId: brevoTemplateWelcomeId
-    brevoTemplateResetId: brevoTemplateResetId
-    brevoTemplateVerificationId: brevoTemplateVerificationId
-    brevoTemplateConfirmationId: brevoTemplateConfirmationId
+    mailMailer: mailMailer
     mailFromAddress: mailFromAddress
     mailFromName: mailFromName
+    emailNotificationsProvider: emailNotificationsProvider
+    frontendUrl: frontendUrl
+    customDomainHostname: customDomainHostname
+    customDomainCertificateId: customDomainCertificateId
+    brevoTemplateWelcome: brevoTemplateWelcome
+    brevoTemplateReset: brevoTemplateReset
+    brevoTemplateVerify: brevoTemplateVerify
+    brevoTemplateChanged: brevoTemplateChanged
     vendorManagementUrl: vendorManagementUrl
     sermsWebUrl: routedSermsWebUrl
     sermsApiUrl: routedSermsApiUrl
@@ -380,5 +416,11 @@ output sermsApiFqdn string = deploySerms ? serms!.outputs.sermsApiFqdn : externa
 output prsWebFqdn string = deployPrs ? prs!.outputs.prsWebFqdn : externalPrsWebUrl
 output prsApiFqdn string = deployPrs ? prs!.outputs.prsApiFqdn : externalPrsApiUrl
 output cmsWebFqdn string = deployCms ? cms!.outputs.cmsWebFqdn : externalCmsWebUrl
+output vendorManagementFqdn string = deployCms ? cms!.outputs.vendorManagementFqdn : externalCmsVendorUrl
+output contractManagementFqdn string = deployCms ? cms!.outputs.contractManagementFqdn : externalCmsContractUrl
+output searchFqdn string = deployCms ? cms!.outputs.searchFqdn : externalCmsSearchUrl
+output notificationFqdn string = deployCms ? cms!.outputs.notificationFqdn : externalCmsNotificationUrl
+output aiServiceFqdn string = deployCms ? cms!.outputs.aiServiceFqdn : externalCmsAiUrl
+output analyticsServiceFqdn string = deployCms ? cms!.outputs.analyticsServiceFqdn : externalCmsAnalyticsUrl
 output ticketingWebFqdn string = deployTicketing ? ticketing!.outputs.ticketingWebFqdn : externalTicketingWebUrl
 output customerPortalFqdn string = deployTicketing ? ticketing!.outputs.customerPortalFqdn : ''

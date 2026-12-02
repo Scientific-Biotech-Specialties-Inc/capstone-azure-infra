@@ -30,6 +30,8 @@ param(
     [switch]$SyncProxy,
     [switch]$SkipBuild,
     [switch]$DryRun,
+    # Keep shared-mysql / shared-mongo data on Azure Files (opt-in; see stores.bicep).
+    [switch]$PersistDatabases,
 
     [string]$ConfigFile = "",
     [string]$SecretsFile = "",
@@ -39,6 +41,8 @@ param(
     [string]$Location = "",
     [string]$EnvironmentName = "",
     [string]$ImageTag = "",
+    [ValidatePattern('^[0-9a-f]{40}$')]
+    [string]$CmsImageTag = "",
     [int]$MinReplicas = -1
 )
 
@@ -52,7 +56,13 @@ $InfraRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 # 0. Pre-flight & Account Resolution
 # --------------------------------------------------------------------------
 if (-not (Get-Command az -ErrorAction SilentlyContinue)) {
-    throw "Azure CLI not found. Install from https://aka.ms/install-azure-cli"
+    if (Test-Path "C:\Program Files\Microsoft SDKs\Azure\CLI2\wbin\az.cmd") {
+        $env:Path = "C:\Program Files\Microsoft SDKs\Azure\CLI2\wbin;$env:Path"
+    } elseif (Test-Path "C:\Program Files (x86)\Microsoft SDKs\Azure\CLI2\wbin\az.cmd") {
+        $env:Path = "C:\Program Files (x86)\Microsoft SDKs\Azure\CLI2\wbin;$env:Path"
+    } else {
+        throw "Azure CLI not found. Install from https://aka.ms/install-azure-cli"
+    }
 }
 
 if ($SwitchAccount) {
@@ -158,6 +168,10 @@ if ($Module -contains "all") {
 Write-Host "`nTarget Profile: RG=$Resource | Env=$EnvironmentName | Loc=$Location | Mode=$ScaleMode (minReplicas=$MinReplicas)" -ForegroundColor Cyan
 Write-Host "Active Modules: Stores=$deployStores | Auth=$deployAuth | SERMS=$deploySerms | OCR=$deployOcr | PRS=$deployPrs | CMS=$deployCms | TS=$deployTicketing" -ForegroundColor DarkCyan
 
+if ($deployCms -and $RegistryMode -eq "ghcr" -and -not $CmsImageTag) {
+    throw "CMS requires -CmsImageTag with the published CMS commit SHA."
+}
+
 if ($DryRun) {
     Write-Host "`n[DRY RUN] Configuration validated successfully. Exiting." -ForegroundColor Green
     return
@@ -190,18 +204,41 @@ if ($SyncProxy) {
 # --------------------------------------------------------------------------
 # 2. Deploy Core Infrastructure (main.bicep)
 # --------------------------------------------------------------------------
-Write-Host "`n[1/4] Core infrastructure (Resource Group + Environment + Storage)..." -ForegroundColor Green
-az group create --name $Resource --location $Location --output none
-
 $deployAcr = ($RegistryMode -eq "acr")
-$coreDeploy = az deployment group create `
-    --resource-group $Resource `
-    --name "capstone-core-infra" `
-    --template-file (Join-Path $InfraRoot "infra\main.bicep") `
-    --parameters location=$Location environmentName=$EnvironmentName deployAcr=$deployAcr `
-    --query "properties.outputs" -o json | ConvertFrom-Json
+$coreDeploy = $null
+$envExists = $false
+try {
+    $envCheck = az containerapp env show --name $EnvironmentName --resource-group $Resource --query id -o tsv 2>$null
+    if ($envCheck) { $envExists = $true }
+} catch {
+    $envExists = $false
+}
 
-if ($LASTEXITCODE -ne 0) { throw "Core infra deployment failed." }
+if ($envExists) {
+    Write-Host "`n[1/4] Found existing Container Apps environment '$EnvironmentName' in '$Resource'..." -ForegroundColor Green
+    $Location = az containerapp env show --name $EnvironmentName --resource-group $Resource --query location -o tsv 2>$null
+} else {
+    Write-Host "`n[1/4] Core infrastructure (Resource Group + Environment + Storage)..." -ForegroundColor Green
+    az group create --name $Resource --location $Location --output none
+
+    $coreDeploy = az deployment group create `
+        --resource-group $Resource `
+        --name "capstone-core-infra" `
+        --template-file (Join-Path $InfraRoot "infra\main.bicep") `
+        --parameters location=$Location environmentName=$EnvironmentName deployAcr=$deployAcr `
+        --query "properties.outputs" -o json | ConvertFrom-Json
+
+    if ($LASTEXITCODE -ne 0) { throw "Core infra deployment failed." }
+}
+
+# If deploying CMS without auth, ensure data stores are enabled if missing
+if ($deployCms -and -not $deployAuth) {
+    $storesApp = az containerapp list --resource-group $Resource --query "[?name=='shared-mysql'].id" -o tsv 2>$null
+    if (-not $storesApp) {
+        Write-Host "Enabling shared data stores (MySQL, Redis, Postgres, MongoDB) for CMS..." -ForegroundColor Cyan
+        $deployStores = $true
+    }
+}
 
 $acrName = if ($coreDeploy.acrName) { $coreDeploy.acrName.value } else { "" }
 if ($RegistryMode -eq "acr") {
@@ -260,11 +297,10 @@ if ($RegistryMode -eq "acr") {
         }
     }
 } else {
-    $regServer = "ghcr.io"
-    $regOrg    = if ($cfg.registry.ghcrOrg) { $cfg.registry.ghcrOrg } else { "ghcr.io/scientific-biotech-specialties-inc" }
+    $regServer = $cfg.registry.ghcrOrg
     $regUser   = if ($secrets.ghcrUsername) { $secrets.ghcrUsername } else { "" }
     $regPass   = if ($secrets.ghcrToken) { $secrets.ghcrToken } else { "" }
-    Write-Host "`n[2/4] Pulling pre-built images from $regOrg (zero build time, zero local upload)." -ForegroundColor Green
+    Write-Host "`n[2/4] Pulling pre-built images from $regServer (zero build time, zero local upload)." -ForegroundColor Green
 }
 
 # --------------------------------------------------------------------------
@@ -276,10 +312,10 @@ $allParams = [ordered]@{}
 $allParams["location"]        = $Location
 $allParams["environmentName"] = $EnvironmentName
 $allParams["imageTag"]        = $ImageTag
+if ($CmsImageTag) { $allParams["cmsImageTag"] = $CmsImageTag }
 $allParams["minReplicas"]     = $MinReplicas
 $allParams["registryMode"]    = $RegistryMode
 $allParams["registryServer"]  = $regServer
-$allParams["registryOrg"]     = if ($RegistryMode -eq "ghcr") { $regOrg } else { "" }
 $allParams["registryUser"]    = $regUser
 $allParams["registryPassword"]= $regPass
 $allParams["acrName"]         = $acrName
@@ -292,6 +328,26 @@ $allParams["deployOcr"]       = $deployOcr
 $allParams["deployPrs"]       = $deployPrs
 $allParams["deployCms"]       = $deployCms
 $allParams["deployTicketing"] = $deployTicketing
+
+# Database persistence is opt-in. Once shared-mysql already runs on its Azure Files volume, keep it on
+# even without the switch: dropping the volume would make the database come back empty.
+$persistDb = [bool]$PersistDatabases
+if ($deployStores -and -not $persistDb) {
+    $mountedVolumes = az containerapp show -n "shared-mysql" -g $Resource --query "length(properties.template.volumes[?name=='mysql-data'] || ``[]``)" -o tsv 2>$null
+    if ($mountedVolumes -and [int]$mountedVolumes -gt 0) {
+        $persistDb = $true
+        Write-Host "  shared-mysql already uses its Azure Files volume; keeping database persistence on." -ForegroundColor DarkGray
+    }
+}
+$allParams["persistDatabases"] = $persistDb
+
+# Single-module deployments reuse the shared data stores in the existing managed environment.
+if (-not $deployStores -and ($deployAuth -or $deploySerms -or $deployOcr -or $deployPrs -or $deployCms -or $deployTicketing)) {
+    $allParams["externalMysqlHost"]    = "shared-mysql"
+    $allParams["externalRedisHost"]    = "shared-redis"
+    $allParams["externalPostgresHost"] = "shared-postgres"
+    $allParams["externalMongoHost"]    = "shared-mongo"
+}
 
 # External Subgroup URLs from config
 $sub = $cfg.subgroups
@@ -311,19 +367,30 @@ $allParams["externalTicketingGatewayUrl"]  = if ($sub.ticketing.gatewayUrl) { $s
 
 # Third party configs
 $ext = $cfg.externalServices
-$allParams["supabaseUrl"]        = if ($ext.supabaseUrl) { $ext.supabaseUrl } else { "" }
-$allParams["supabaseBucket"]     = if ($ext.supabaseBucket) { $ext.supabaseBucket } else { "" }
-$allParams["supabaseRegion"]     = if ($ext.supabaseRegion) { $ext.supabaseRegion } else { "" }
-$allParams["supabaseEndpoint"]   = if ($ext.supabaseEndpoint) { $ext.supabaseEndpoint } else { "" }
-$allParams["brevoBaseUrl"]       = if ($ext.brevoBaseUrl) { $ext.brevoBaseUrl } else { "https://api.brevo.com/v3" }
-$allParams["brevoWebhookHeader"] = if ($ext.brevoWebhookHeader) { $ext.brevoWebhookHeader } else { "X-Brevo-Webhook-Secret" }
-$allParams["brevoTemplateWelcomeId"]        = if ($ext.brevoTemplateWelcomeId) { [string]$ext.brevoTemplateWelcomeId } else { "1" }
-$allParams["brevoTemplateResetId"]          = if ($ext.brevoTemplateResetId) { [string]$ext.brevoTemplateResetId } else { "2" }
-$allParams["brevoTemplateVerificationId"]   = if ($ext.brevoTemplateVerificationId) { [string]$ext.brevoTemplateVerificationId } else { "3" }
-$allParams["brevoTemplateConfirmationId"]   = if ($ext.brevoTemplateConfirmationId) { [string]$ext.brevoTemplateConfirmationId } else { "4" }
-# Real sender address belongs in secrets.prod.json ("mailFromAddress"), which overrides this below.
+$allParams["supabaseUrl"]                              = if ($ext.supabaseUrl) { $ext.supabaseUrl } else { "" }
+$allParams["supabaseBucket"]                           = if ($ext.supabaseBucket) { $ext.supabaseBucket } else { "" }
+$allParams["supabaseRegion"]                           = if ($ext.supabaseRegion) { $ext.supabaseRegion } else { "" }
+$allParams["supabaseEndpoint"]                         = if ($ext.supabaseEndpoint) { $ext.supabaseEndpoint } else { "" }
+$allParams["brevoBaseUrl"]                             = if ($ext.brevoBaseUrl) { $ext.brevoBaseUrl } else { "https://api.brevo.com/v3" }
+$allParams["brevoWebhookHeader"]                       = if ($ext.brevoWebhookHeader) { $ext.brevoWebhookHeader } else { "X-Brevo-Webhook-Secret" }
+$allParams["frontendUrl"]                              = if ($ext.frontendUrl) { $ext.frontendUrl } else { "https://sbsi.tech" }
+
+# Preserve any custom domain + managed certificate already bound to auth-proxy
+if ($deployAuth) {
+    $existingDomains = az containerapp hostname list -n "auth-proxy" -g $Resource -o json 2>$null | ConvertFrom-Json
+    if ($existingDomains -and $existingDomains.Count -gt 0) {
+        $allParams["customDomainHostname"]      = $existingDomains[0].name
+        $allParams["customDomainCertificateId"] = $existingDomains[0].certificateId
+    }
+}
+$allParams["mailMailer"]                               = if ($ext.mailMailer) { $ext.mailMailer } else { "log" }
 $allParams["mailFromAddress"]                          = if ($ext.mailFromAddress) { $ext.mailFromAddress } else { "noreply@sbsi.tech" }
 $allParams["mailFromName"]                             = if ($ext.mailFromName) { $ext.mailFromName } else { "SBSI" }
+$allParams["emailNotificationsProvider"]               = if ($ext.emailNotificationsProvider) { $ext.emailNotificationsProvider } else { "brevo" }
+$allParams["brevoTemplateWelcome"]                    = if ($ext.brevoTemplateWelcomeTempPassword) { [string]$ext.brevoTemplateWelcomeTempPassword } else { "4" }
+$allParams["brevoTemplateReset"]                      = if ($ext.brevoTemplatePasswordReset) { [string]$ext.brevoTemplatePasswordReset } else { "5" }
+$allParams["brevoTemplateVerify"]                     = if ($ext.brevoTemplateEmailVerification) { [string]$ext.brevoTemplateEmailVerification } else { "6" }
+$allParams["brevoTemplateChanged"]                    = if ($ext.brevoTemplatePasswordChangedConfirmation) { [string]$ext.brevoTemplatePasswordChangedConfirmation } else { "7" }
 
 # Ticketing customer portal (spec 0044): custom domain and customer token enforcement come from config.
 $tsCfg = $cfg.subgroups.ticketing
@@ -343,33 +410,42 @@ if ($allParams["customerPortalHostname"] -and -not $allParams["customerPortalCer
 }
 $allParams["ticketingEdgeEnforce"]        = [bool]($tsCfg -and $tsCfg.edgeEnforce)
 
-# Shared data stores when -Module does not redeploy them (e.g. -Module ticketing). Without these the apps
-# would be redeployed with empty DB_HOST / REDIS_HOST / MONGODB_HOST and lose their databases.
-if (-not $deployStores) {
-    $st = $cfg.sharedStores
-    $allParams["externalMysqlHost"] = if ($st -and $st.mysqlHost) { [string]$st.mysqlHost } else { "shared-mysql" }
-    $allParams["externalRedisHost"] = if ($st -and $st.redisHost) { [string]$st.redisHost } else { "shared-redis" }
-    $allParams["externalMongoHost"] = if ($st -and $st.mongoHost) { [string]$st.mongoHost } else { "shared-mongo" }
+# Ingest secrets (skip ghcrUsername/ghcrToken which are already mapped to registryUser/registryPassword)
+foreach ($p in $secrets.PSObject.Properties) {
+    if (-not $p.Name.StartsWith('//') -and $p.Name -notin @('ghcrUsername', 'ghcrToken')) {
+        $allParams[$p.Name] = $p.Value
+    }
 }
 
-# Ingest secrets (skip ghcrUsername/ghcrToken which are mapped above to registryUser/registryPassword)
-foreach ($p in $secrets.PSObject.Properties) {
-    if (-not $p.Name.StartsWith('//') -and $p.Name -ne 'ghcrUsername' -and $p.Name -ne 'ghcrToken') { $allParams[$p.Name] = $p.Value }
+# Ticketing images (c5a5515+) refuse to start without a stable APP_KEY per backend service. Stop here
+# instead of deploying services that crash on boot. Values are never printed, only missing names.
+if ($deployTicketing) {
+    $tsServices = @('ticket-service', 'employee-service', 'customer-service', 'configuration-service',
+        'attachment-service', 'messaging-service', 'notification-service', 'analytics-service', 'ai-service')
+    $tsKeys = $secrets.ticketingAppKeys
+    $missingKeys = @($tsServices | Where-Object { -not $tsKeys -or [string]::IsNullOrWhiteSpace([string]$tsKeys.$_) })
+    if ($missingKeys.Count -gt 0) {
+        throw "secrets.prod.json is missing ticketingAppKeys for: $($missingKeys -join ', '). Copy the live values (az containerapp secret show -g $Resource -n <app> --secret-names app-key) or generate new ones (php artisan key:generate --show)."
+    }
 }
 
 $inner = @{}
 foreach ($k in $allParams.Keys) { $inner[$k] = @{ value = $allParams[$k] } }
-$paramFile = Join-Path $env:TEMP "capstone-apps-params.json"
-@{ parameters = $inner } | ConvertTo-Json -Depth 8 | Set-Content -Path $paramFile -Encoding utf8
+$paramFile = [IO.Path]::GetTempFileName()
+try {
+    @{ parameters = $inner } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath $paramFile -Encoding utf8
 
-$appsDeploy = az deployment group create `
-    --resource-group $Resource `
-    --name "capstone-apps-deploy" `
-    --template-file (Join-Path $InfraRoot "infra\apps.bicep") `
-    --parameters "@$paramFile" `
-    --query "properties.outputs" -o json | ConvertFrom-Json
+    $appsDeploy = az deployment group create `
+        --resource-group $Resource `
+        --name "capstone-apps-deploy" `
+        --template-file (Join-Path $InfraRoot "infra\apps.bicep") `
+        --parameters "@$paramFile" `
+        --query "properties.outputs" -o json | ConvertFrom-Json
 
-if ($LASTEXITCODE -ne 0) { throw "Container apps deployment failed." }
+    if ($LASTEXITCODE -ne 0) { throw "Container apps deployment failed." }
+} finally {
+    Remove-Item -LiteralPath $paramFile -Force
+}
 
 
 # --------------------------------------------------------------------------
@@ -402,11 +478,20 @@ if ($deployPrs -and $appsDeploy.prsWebFqdn) {
     $cfg.subgroups.prs | Add-Member -NotePropertyName 'apiUrl' -NotePropertyValue $fqdns["prsApi"] -Force
 }
 if ($deployCms -and $appsDeploy.cmsWebFqdn) {
-    $fqdns["cmsWeb"] = "http://$($appsDeploy.cmsWebFqdn.value)"
+    $webFqdn = $appsDeploy.cmsWebFqdn.value
+    $unifiedUrl = "https://$webFqdn"
+    $fqdns["cmsUnifiedGateway"] = $unifiedUrl
     if (-not $cfg.subgroups.PSObject.Properties['cms']) {
         $cfg.subgroups | Add-Member -NotePropertyName 'cms' -NotePropertyValue ([pscustomobject]@{}) -Force
     }
-    $cfg.subgroups.cms | Add-Member -NotePropertyName 'webUrl' -NotePropertyValue $fqdns["cmsWeb"] -Force
+    $cfg.subgroups.cms | Add-Member -NotePropertyName 'mode' -NotePropertyValue 'external' -Force
+    $cfg.subgroups.cms | Add-Member -NotePropertyName 'webUrl' -NotePropertyValue $unifiedUrl -Force
+    $cfg.subgroups.cms | Add-Member -NotePropertyName 'vendorUrl' -NotePropertyValue $unifiedUrl -Force
+    $cfg.subgroups.cms | Add-Member -NotePropertyName 'contractUrl' -NotePropertyValue $unifiedUrl -Force
+    $cfg.subgroups.cms | Add-Member -NotePropertyName 'searchUrl' -NotePropertyValue $unifiedUrl -Force
+    $cfg.subgroups.cms | Add-Member -NotePropertyName 'notificationUrl' -NotePropertyValue $unifiedUrl -Force
+    $cfg.subgroups.cms | Add-Member -NotePropertyName 'aiUrl' -NotePropertyValue $unifiedUrl -Force
+    $cfg.subgroups.cms | Add-Member -NotePropertyName 'analyticsUrl' -NotePropertyValue $unifiedUrl -Force
 }
 if ($deployTicketing -and $appsDeploy.ticketingWebFqdn) {
     $fqdns["ticketingWeb"] = "http://$($appsDeploy.ticketingWebFqdn.value)"

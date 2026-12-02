@@ -1,0 +1,1 @@
+C:\Projects\capstone-azure-infra>  "C:\Program Files\Microsoft SDKs\Azure\CLI2\wbin\\..\python.exe" -IBm azure.cli containerapp exec -n auth-api -g rg-capstone --command "php artisan tinker --execute="echo DB::table(\x27rate_limit_log\x27)-;""

@@ -1,12 +1,7 @@
-﻿{
+{
     "location":  "eastasia",
     "resourceGroup":  "rg-capstone",
     "environmentName":  "capstone-env",
-    "sharedStores":  {
-                         "mysqlHost":  "shared-mysql",
-                         "redisHost":  "shared-redis",
-                         "mongoHost":  "shared-mongo"
-                     },
     "registry":  {
                      "mode":  "ghcr",
                      "ghcrOrg":  "ghcr.io/scientific-biotech-specialties-inc",
@@ -26,36 +21,36 @@
                     "ocr":  true,
                     "prs":  false,
                     "cms":  false,
-                    "ticketing":  true
+                    "ticketing":  false
                 },
     "subgroups":  {
                       "serms":  {
                                     "mode":  "internal",
-                                    "webUrl":  "http://serms-web.ashyisland-db3cde0b.eastasia.azurecontainerapps.io",
-                                    "apiUrl":  "http://serms-api.ashyisland-db3cde0b.eastasia.azurecontainerapps.io"
+                                    "webUrl":  "http://serms-web.purplebay-1549cd6c.eastasia.azurecontainerapps.io",
+                                    "apiUrl":  "http://serms-api.purplebay-1549cd6c.eastasia.azurecontainerapps.io"
                                 },
                       "prs":  {
                                   "mode":  "external",
-                                  "webUrl":  "",
-                                  "apiUrl":  ""
+                                  "webUrl":  "https://prs-web.lemonsky-c51db4f3.eastasia.azurecontainerapps.io",
+                                  "apiUrl":  "https://prs-api.lemonsky-c51db4f3.eastasia.azurecontainerapps.io"
                               },
                       "cms":  {
                                   "mode":  "external",
-                                  "webUrl":  "",
-                                  "vendorUrl":  "",
-                                  "contractUrl":  "",
-                                  "searchUrl":  "",
-                                  "notificationUrl":  "",
-                                  "aiUrl":  "",
-                                  "analyticsUrl":  ""
+                                  "webUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "vendorUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "contractUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "searchUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "notificationUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "aiUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io",
+                                  "analyticsUrl":  "https://cms-web.agreeableisland-711d23fa.eastasia.azurecontainerapps.io"
                               },
                       "ticketing":  {
-                                        "mode":  "internal",
-                                        "gatewayUrl":  "http://ticketing-gateway.bravecoast-9e1fd851.eastasia.azurecontainerapps.io",
+                                        "mode":  "external",
+                                        "webUrl":  "https://ticketing-web.bravecoast-9e1fd851.eastasia.azurecontainerapps.io",
+                                        "gatewayUrl":  "https://ticketing-gateway.bravecoast-9e1fd851.eastasia.azurecontainerapps.io",
                                         "customerPortalHostname":  "support.sbsi.tech",
                                         "customerPortalCertificateId":  "",
                                         "edgeEnforce":  false,
-                                        "webUrl":  "http://ticketing-web.bravecoast-9e1fd851.eastasia.azurecontainerapps.io",
                                         "customerPortalUrl":  "https://support.sbsi.tech"
                                     }
                   },
@@ -66,11 +61,14 @@
                              "supabaseEndpoint":  "https://vbabvrcfqcmvvjwmzuwx.storage.supabase.co/storage/v1/s3",
                              "brevoBaseUrl":  "https://api.brevo.com/v3",
                              "brevoWebhookHeader":  "X-Brevo-Webhook-Secret",
-                             "brevoTemplateWelcomeId":  "1",
-                             "brevoTemplateResetId":  "2",
-                             "brevoTemplateVerificationId":  "3",
-                             "brevoTemplateConfirmationId":  "4",
-                             "mailFromAddress":  "",
-                             "mailFromName":  "SBSI"
+                             "frontendUrl":  "https://sbsi.tech",
+                             "mailMailer":  "log",
+                             "mailFromAddress":  "noreply@sbsi.tech",
+                             "mailFromName":  "SBSI",
+                             "emailNotificationsProvider":  "brevo",
+                             "brevoTemplateWelcomeTempPassword":  "4",
+                             "brevoTemplatePasswordReset":  "5",
+                             "brevoTemplateEmailVerification":  "6",
+                             "brevoTemplatePasswordChangedConfirmation":  "7"
                          }
 }

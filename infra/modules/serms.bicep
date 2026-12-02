@@ -17,10 +17,10 @@ param registryUser string = ''
 @secure()
 param registryPassword string = ''
 
-var hasRegistry = !empty(registryServer) && !empty(registryUser)
+var hasRegistry = !empty(registryServer) && !empty(registryUser) && !empty(registryPassword)
 var registryConfig = hasRegistry ? [
   {
-    server: registryServer
+    server: split(registryServer, '/')[0]
     username: registryUser
     passwordSecretRef: 'reg-pass'
   }

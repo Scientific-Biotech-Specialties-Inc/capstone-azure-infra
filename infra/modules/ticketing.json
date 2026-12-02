@@ -6,7 +6,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.49.2.45890",
-      "templateHash": "8673338770108222171"
+      "templateHash": "12179390255224448930"
     }
   },
   "functions": [
@@ -208,8 +208,8 @@
     }
   },
   "variables": {
-    "hasRegistry": "[and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser'))))]",
-    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', parameters('registryServer'), 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
+    "hasRegistry": "[and(and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser')))), not(empty(parameters('registryPassword'))))]",
+    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', split(parameters('registryServer'), '/')[0], 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
     "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]",
     "clamavEnv": "[if(parameters('deployClamav'), createArray(createObject('name', 'CLAMAV_HOST', 'value', 'clamav'), createObject('name', 'CLAMAV_PORT', 'value', '3310')), createArray())]",
     "commonSecrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret')), createObject('name', 'auth-public-key', 'value', parameters('authPublicKey')), createObject('name', 'internal-encryption-key', 'value', parameters('internalEncryptionKey')), createObject('name', 'passport-public-key', 'value', parameters('passportPublicKey'))))]",
