@@ -1,13 +1,45 @@
 {
   "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "languageVersion": "2.0",
   "contentVersion": "1.0.0.0",
   "metadata": {
     "_generator": {
       "name": "bicep",
-      "version": "0.46.1.21595",
-      "templateHash": "8595106044645829954"
+      "version": "0.49.2.45890",
+      "templateHash": "8673338770108222171"
     }
   },
+  "functions": [
+    {
+      "namespace": "__bicep",
+      "members": {
+        "appKeySecret": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "key"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "value": "[if(empty(parameters('key')), createArray(), createArray(createObject('name', 'app-key', 'value', parameters('key'))))]"
+          }
+        },
+        "appKeyEnv": {
+          "parameters": [
+            {
+              "type": "string",
+              "name": "key"
+            }
+          ],
+          "output": {
+            "type": "array",
+            "value": "[if(empty(parameters('key')), createArray(), createArray(createObject('name', 'APP_KEY', 'secretRef', 'app-key')))]"
+          }
+        }
+      }
+    }
+  ],
   "parameters": {
     "location": {
       "type": "string",
@@ -48,11 +80,97 @@
       "type": "string",
       "defaultValue": "docker.io/library/nginx:alpine"
     },
+    "ticketServiceImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine"
+    },
+    "employeeServiceImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine"
+    },
+    "customerServiceImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine"
+    },
+    "configurationServiceImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine"
+    },
+    "attachmentServiceImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine"
+    },
+    "messagingServiceImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine"
+    },
+    "notificationServiceImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine"
+    },
+    "analyticsServiceImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine"
+    },
+    "aiServiceImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine"
+    },
+    "customerPortalImage": {
+      "type": "string",
+      "defaultValue": "docker.io/library/nginx:alpine",
+      "metadata": {
+        "description": "Customer portal (customer build of the React SPA with the customer edge nginx). Spec 0044."
+      }
+    },
+    "customerPortalHostname": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Custom hostname for the customer portal, e.g. support.sbsi.tech. Empty = none."
+      }
+    },
+    "customerPortalCertificateId": {
+      "type": "string",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Managed certificate resource id (<managedEnvironmentId>/managedCertificates/<name>). Empty = hostname added without a binding."
+      }
+    },
+    "passportPrivateKey": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Passport private key. Only customer-service (the token issuer) receives it."
+      }
+    },
+    "passportPublicKey": {
+      "type": "securestring",
+      "defaultValue": "",
+      "metadata": {
+        "description": "Passport public key. Every ticketing service receives it."
+      }
+    },
+    "ticketingEdgeEnforce": {
+      "type": "bool",
+      "defaultValue": false,
+      "metadata": {
+        "description": "Refuse customer tokens on traffic the staff gateway marks X-Ticketing-Edge: staff (spec 0044, AC-13). Turn on after the customer portal is verified."
+      }
+    },
     "mysqlPassword": {
       "type": "securestring",
       "defaultValue": ""
     },
     "jwtSecret": {
+      "type": "securestring",
+      "defaultValue": ""
+    },
+    "authPublicKey": {
+      "type": "securestring",
+      "defaultValue": ""
+    },
+    "internalEncryptionKey": {
       "type": "securestring",
       "defaultValue": ""
     },
@@ -64,18 +182,158 @@
       "type": "string",
       "defaultValue": ""
     },
-    "authServiceUrl": {
+    "mongoHost": {
       "type": "string",
       "defaultValue": ""
+    },
+    "authServiceUrl": {
+      "type": "string",
+      "defaultValue": "https://sbsi.tech"
+    },
+    "appKeys": {
+      "type": "secureObject",
+      "defaultValue": {}
+    },
+    "deployClamav": {
+      "type": "bool",
+      "defaultValue": true
+    },
+    "clamavImage": {
+      "type": "string",
+      "defaultValue": "docker.io/clamav/clamav:stable"
+    },
+    "clamavMinReplicas": {
+      "type": "int",
+      "defaultValue": 1
     }
   },
   "variables": {
     "hasRegistry": "[and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser'))))]",
     "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', parameters('registryServer'), 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
-    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]"
+    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]",
+    "clamavEnv": "[if(parameters('deployClamav'), createArray(createObject('name', 'CLAMAV_HOST', 'value', 'clamav'), createObject('name', 'CLAMAV_PORT', 'value', '3310')), createArray())]",
+    "commonSecrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret')), createObject('name', 'auth-public-key', 'value', parameters('authPublicKey')), createObject('name', 'internal-encryption-key', 'value', parameters('internalEncryptionKey')), createObject('name', 'passport-public-key', 'value', parameters('passportPublicKey'))))]",
+    "commonEnv": [
+      {
+        "name": "APP_ENV",
+        "value": "production"
+      },
+      {
+        "name": "APP_DEBUG",
+        "value": "false"
+      },
+      {
+        "name": "DB_CONNECTION",
+        "value": "mysql"
+      },
+      {
+        "name": "DB_HOST",
+        "value": "[parameters('mysqlHost')]"
+      },
+      {
+        "name": "DB_PORT",
+        "value": "3306"
+      },
+      {
+        "name": "DB_DATABASE",
+        "value": "ticketing_prod"
+      },
+      {
+        "name": "DB_USERNAME",
+        "value": "root"
+      },
+      {
+        "name": "DB_PASSWORD",
+        "secretRef": "db-password"
+      },
+      {
+        "name": "REDIS_HOST",
+        "value": "[parameters('redisHost')]"
+      },
+      {
+        "name": "REDIS_PORT",
+        "value": "6379"
+      },
+      {
+        "name": "AUTH_REDIS_HOST",
+        "value": "[parameters('redisHost')]"
+      },
+      {
+        "name": "CACHE_DRIVER",
+        "value": "redis"
+      },
+      {
+        "name": "QUEUE_CONNECTION",
+        "value": "redis"
+      },
+      {
+        "name": "JWT_SECRET",
+        "secretRef": "jwt-secret"
+      },
+      {
+        "name": "INTERNAL_TOKEN",
+        "secretRef": "internal-encryption-key"
+      },
+      {
+        "name": "INTERNAL_SERVICE_SECRET",
+        "secretRef": "internal-encryption-key"
+      },
+      {
+        "name": "AUTH_PUBLIC_KEY",
+        "secretRef": "auth-public-key"
+      },
+      {
+        "name": "AUTH_SERVICE_URL",
+        "value": "[parameters('authServiceUrl')]"
+      },
+      {
+        "name": "PASSPORT_PUBLIC_KEY",
+        "secretRef": "passport-public-key"
+      },
+      {
+        "name": "TICKETING_EDGE_ENFORCE",
+        "value": "[if(parameters('ticketingEdgeEnforce'), 'true', 'false')]"
+      },
+      {
+        "name": "TICKET_SERVICE_URL",
+        "value": "http://ticket-service"
+      },
+      {
+        "name": "EMPLOYEE_SERVICE_URL",
+        "value": "http://employee-service"
+      },
+      {
+        "name": "CUSTOMER_SERVICE_URL",
+        "value": "http://customer-service"
+      },
+      {
+        "name": "CONFIGURATION_SERVICE_URL",
+        "value": "http://configuration-service"
+      },
+      {
+        "name": "ATTACHMENT_SERVICE_URL",
+        "value": "http://attachment-service"
+      },
+      {
+        "name": "MESSAGING_SERVICE_URL",
+        "value": "http://messaging-service"
+      },
+      {
+        "name": "NOTIFICATION_SERVICE_URL",
+        "value": "http://notification-service"
+      },
+      {
+        "name": "ANALYTICS_SERVICE_URL",
+        "value": "http://analytics-service"
+      },
+      {
+        "name": "AI_SERVICE_URL",
+        "value": "http://ai-service"
+      }
+    ]
   },
-  "resources": [
-    {
+  "resources": {
+    "ticketingWeb": {
       "type": "Microsoft.App/containerApps",
       "apiVersion": "2024-03-01",
       "name": "ticketing-web",
@@ -101,81 +359,11 @@
               "resources": {
                 "cpu": "[json('0.25')]",
                 "memory": "0.5Gi"
-              }
-            }
-          ],
-          "scale": {
-            "minReplicas": "[parameters('minReplicas')]",
-            "maxReplicas": 2,
-            "rules": [
-              {
-                "name": "http-scaler",
-                "http": {
-                  "metadata": {
-                    "concurrentRequests": "20"
-                  }
-                }
-              }
-            ]
-          }
-        }
-      }
-    },
-    {
-      "type": "Microsoft.App/containerApps",
-      "apiVersion": "2024-03-01",
-      "name": "ticketing-gateway",
-      "location": "[parameters('location')]",
-      "properties": {
-        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
-        "configuration": {
-          "activeRevisionsMode": "Single",
-          "ingress": {
-            "external": true,
-            "targetPort": 80,
-            "transport": "http",
-            "allowInsecure": true
-          },
-          "registries": "[variables('registryConfig')]",
-          "secrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret'))))]"
-        },
-        "template": {
-          "containers": [
-            {
-              "name": "ticketing-gateway",
-              "image": "[parameters('ticketingGatewayImage')]",
-              "resources": {
-                "cpu": "[json('0.5')]",
-                "memory": "1.0Gi"
               },
               "env": [
                 {
-                  "name": "APP_ENV",
-                  "value": "production"
-                },
-                {
-                  "name": "DB_HOST",
-                  "value": "[parameters('mysqlHost')]"
-                },
-                {
-                  "name": "DB_DATABASE",
-                  "value": "ticketing"
-                },
-                {
-                  "name": "DB_PASSWORD",
-                  "secretRef": "db-password"
-                },
-                {
-                  "name": "REDIS_HOST",
-                  "value": "[parameters('redisHost')]"
-                },
-                {
-                  "name": "AUTH_SERVICE_URL",
-                  "value": "[parameters('authServiceUrl')]"
-                },
-                {
-                  "name": "JWT_SECRET",
-                  "secretRef": "jwt-secret"
+                  "name": "GATEWAY_URL",
+                  "value": "[format('https://{0}', reference('ticketingGateway').configuration.ingress.fqdn)]"
                 }
               ]
             }
@@ -195,17 +383,711 @@
             ]
           }
         }
+      },
+      "dependsOn": [
+        "ticketingGateway"
+      ]
+    },
+    "ticketingGateway": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "ticketing-gateway",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": true,
+            "targetPort": 80,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[variables('commonSecrets')]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "ticketing-gateway",
+              "image": "[parameters('ticketingGatewayImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": [
+                {
+                  "name": "APP_ENV",
+                  "value": "production"
+                },
+                {
+                  "name": "DB_HOST",
+                  "value": "[parameters('mysqlHost')]"
+                },
+                {
+                  "name": "DB_DATABASE",
+                  "value": "ticketing_prod"
+                },
+                {
+                  "name": "DB_PASSWORD",
+                  "secretRef": "db-password"
+                },
+                {
+                  "name": "REDIS_HOST",
+                  "value": "[parameters('redisHost')]"
+                },
+                {
+                  "name": "AUTH_SERVICE_URL",
+                  "value": "[parameters('authServiceUrl')]"
+                },
+                {
+                  "name": "JWT_SECRET",
+                  "secretRef": "jwt-secret"
+                },
+                {
+                  "name": "INTERNAL_SERVICE_SECRET",
+                  "secretRef": "internal-encryption-key"
+                },
+                {
+                  "name": "TICKET_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('ticketService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "EMPLOYEE_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('employeeService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "CUSTOMER_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('customerService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "CONFIGURATION_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('configurationService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "ATTACHMENT_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('attachmentService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "MESSAGING_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('messagingService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "ANALYTICS_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('analyticsService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "NOTIFICATION_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('notificationService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "AI_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('aiService').configuration.ingress.fqdn)]"
+                }
+              ]
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "dependsOn": [
+        "aiService",
+        "analyticsService",
+        "attachmentService",
+        "configurationService",
+        "customerService",
+        "employeeService",
+        "messagingService",
+        "notificationService",
+        "ticketService"
+      ]
+    },
+    "ticketService": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "ticket-service",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 8000,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[concat(variables('commonSecrets'), __bicep.appKeySecret(coalesce(tryGet(parameters('appKeys'), 'ticket-service'), '')))]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "ticket-service",
+              "image": "[parameters('ticketServiceImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": "[concat(variables('commonEnv'), __bicep.appKeyEnv(coalesce(tryGet(parameters('appKeys'), 'ticket-service'), '')))]"
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
       }
+    },
+    "employeeService": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "employee-service",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 8000,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[concat(variables('commonSecrets'), __bicep.appKeySecret(coalesce(tryGet(parameters('appKeys'), 'employee-service'), '')))]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "employee-service",
+              "image": "[parameters('employeeServiceImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": "[concat(variables('commonEnv'), __bicep.appKeyEnv(coalesce(tryGet(parameters('appKeys'), 'employee-service'), '')))]"
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "customerService": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "customer-service",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 8000,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[concat(variables('commonSecrets'), __bicep.appKeySecret(coalesce(tryGet(parameters('appKeys'), 'customer-service'), '')), createArray(createObject('name', 'passport-private-key', 'value', parameters('passportPrivateKey'))))]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "customer-service",
+              "image": "[parameters('customerServiceImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": "[concat(variables('commonEnv'), __bicep.appKeyEnv(coalesce(tryGet(parameters('appKeys'), 'customer-service'), '')), createArray(createObject('name', 'PASSPORT_PRIVATE_KEY', 'secretRef', 'passport-private-key')))]"
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "configurationService": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "configuration-service",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 8000,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[concat(variables('commonSecrets'), __bicep.appKeySecret(coalesce(tryGet(parameters('appKeys'), 'configuration-service'), '')))]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "configuration-service",
+              "image": "[parameters('configurationServiceImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": "[concat(variables('commonEnv'), __bicep.appKeyEnv(coalesce(tryGet(parameters('appKeys'), 'configuration-service'), '')))]"
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "attachmentService": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "attachment-service",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 8000,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[concat(variables('commonSecrets'), __bicep.appKeySecret(coalesce(tryGet(parameters('appKeys'), 'attachment-service'), '')))]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "attachment-service",
+              "image": "[parameters('attachmentServiceImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": "[concat(variables('commonEnv'), __bicep.appKeyEnv(coalesce(tryGet(parameters('appKeys'), 'attachment-service'), '')), variables('clamavEnv'))]"
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "messagingService": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "messaging-service",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 8000,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[concat(variables('commonSecrets'), __bicep.appKeySecret(coalesce(tryGet(parameters('appKeys'), 'messaging-service'), '')))]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "messaging-service",
+              "image": "[parameters('messagingServiceImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": "[concat(variables('commonEnv'), __bicep.appKeyEnv(coalesce(tryGet(parameters('appKeys'), 'messaging-service'), '')), createArray(createObject('name', 'DB_CONNECTION', 'value', 'mongodb'), createObject('name', 'PASSPORT_CONNECTION', 'value', 'mysql'), createObject('name', 'MONGODB_HOST', 'value', parameters('mongoHost')), createObject('name', 'MONGODB_PORT', 'value', '27017'), createObject('name', 'MONGODB_DATABASE', 'value', 'messaging'), createObject('name', 'MONGODB_URI', 'value', format('mongodb://{0}:27017/messaging', parameters('mongoHost')))))]"
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "notificationService": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "notification-service",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 8000,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[concat(variables('commonSecrets'), __bicep.appKeySecret(coalesce(tryGet(parameters('appKeys'), 'notification-service'), '')))]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "notification-service",
+              "image": "[parameters('notificationServiceImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": "[concat(variables('commonEnv'), __bicep.appKeyEnv(coalesce(tryGet(parameters('appKeys'), 'notification-service'), '')))]"
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "analyticsService": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "analytics-service",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 8000,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[concat(variables('commonSecrets'), __bicep.appKeySecret(coalesce(tryGet(parameters('appKeys'), 'analytics-service'), '')))]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "analytics-service",
+              "image": "[parameters('analyticsServiceImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": "[concat(variables('commonEnv'), __bicep.appKeyEnv(coalesce(tryGet(parameters('appKeys'), 'analytics-service'), '')))]"
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "aiService": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "ai-service",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 8000,
+            "transport": "http",
+            "allowInsecure": true
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[concat(variables('commonSecrets'), __bicep.appKeySecret(coalesce(tryGet(parameters('appKeys'), 'ai-service'), '')))]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "ai-service",
+              "image": "[parameters('aiServiceImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": "[concat(variables('commonEnv'), __bicep.appKeyEnv(coalesce(tryGet(parameters('appKeys'), 'ai-service'), '')), variables('clamavEnv'))]"
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "clamav": {
+      "condition": "[parameters('deployClamav')]",
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "clamav",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": false,
+            "targetPort": 3310,
+            "transport": "tcp",
+            "exposedPort": 3310
+          }
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "clamav",
+              "image": "[parameters('clamavImage')]",
+              "resources": {
+                "cpu": "[json('1.0')]",
+                "memory": "2.0Gi"
+              },
+              "probes": [
+                {
+                  "type": "Startup",
+                  "tcpSocket": {
+                    "port": 3310
+                  },
+                  "initialDelaySeconds": 60,
+                  "periodSeconds": 30,
+                  "failureThreshold": 10
+                }
+              ]
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('clamavMinReplicas')]",
+            "maxReplicas": 1
+          }
+        }
+      }
+    },
+    "customerPortal": {
+      "type": "Microsoft.App/containerApps",
+      "apiVersion": "2024-03-01",
+      "name": "customer-ticketing-web",
+      "location": "[parameters('location')]",
+      "properties": {
+        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
+        "configuration": {
+          "activeRevisionsMode": "Single",
+          "ingress": {
+            "external": true,
+            "targetPort": 5005,
+            "transport": "http",
+            "allowInsecure": false,
+            "customDomains": "[if(empty(parameters('customerPortalHostname')), createArray(), createArray(createObject('name', parameters('customerPortalHostname'), 'certificateId', if(empty(parameters('customerPortalCertificateId')), null(), parameters('customerPortalCertificateId')), 'bindingType', if(empty(parameters('customerPortalCertificateId')), 'Disabled', 'SniEnabled'))))]"
+          },
+          "registries": "[variables('registryConfig')]",
+          "secrets": "[variables('registrySecret')]"
+        },
+        "template": {
+          "containers": [
+            {
+              "name": "customer-ticketing-web",
+              "image": "[parameters('customerPortalImage')]",
+              "resources": {
+                "cpu": "[json('0.25')]",
+                "memory": "0.5Gi"
+              },
+              "env": [
+                {
+                  "name": "CUSTOMER_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('customerService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "TICKET_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('ticketService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "ATTACHMENT_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('attachmentService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "MESSAGING_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('messagingService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "AI_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('aiService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "CONFIGURATION_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('configurationService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "ANALYTICS_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('analyticsService').configuration.ingress.fqdn)]"
+                },
+                {
+                  "name": "NOTIFICATION_SERVICE_URL",
+                  "value": "[format('http://{0}', reference('notificationService').configuration.ingress.fqdn)]"
+                }
+              ]
+            }
+          ],
+          "scale": {
+            "minReplicas": "[parameters('minReplicas')]",
+            "maxReplicas": 2,
+            "rules": [
+              {
+                "name": "http-scaler",
+                "http": {
+                  "metadata": {
+                    "concurrentRequests": "20"
+                  }
+                }
+              }
+            ]
+          }
+        }
+      },
+      "dependsOn": [
+        "aiService",
+        "analyticsService",
+        "attachmentService",
+        "configurationService",
+        "customerService",
+        "messagingService",
+        "notificationService",
+        "ticketService"
+      ]
     }
-  ],
+  },
   "outputs": {
     "ticketingWebFqdn": {
       "type": "string",
-      "value": "[reference(resourceId('Microsoft.App/containerApps', 'ticketing-web'), '2024-03-01').configuration.ingress.fqdn]"
+      "value": "[reference('ticketingWeb').configuration.ingress.fqdn]"
+    },
+    "customerPortalFqdn": {
+      "type": "string",
+      "value": "[reference('customerPortal').configuration.ingress.fqdn]"
     },
     "ticketingGatewayFqdn": {
       "type": "string",
-      "value": "[reference(resourceId('Microsoft.App/containerApps', 'ticketing-gateway'), '2024-03-01').configuration.ingress.fqdn]"
+      "value": "[reference('ticketingGateway').configuration.ingress.fqdn]"
     }
   }
 }

@@ -16,7 +16,7 @@ Supports:
   .\scripts\deploy.ps1 -SwitchAccount
 #>
 param(
-    [ValidateSet("core", "auth", "serms", "ocr", "prs", "cms", "ticketing", "all")]
+    [ValidateSet("core", "stores", "auth", "serms", "ocr", "prs", "cms", "ticketing", "all")]
     [string[]]$Module = @("core"),
 
     [ValidateSet("ghcr", "acr")]
@@ -146,6 +146,7 @@ if ($Module -contains "all") {
 } elseif ($Module -contains "core") {
     $deployStores = $deployAuth = $deploySerms = $deployOcr = $true
 } else {
+    if ($Module -contains "stores")    { $deployStores = $true }
     if ($Module -contains "auth")      { $deployAuth = $true }
     if ($Module -contains "serms")     { $deploySerms = $true }
     if ($Module -contains "ocr")       { $deployOcr = $true }
@@ -259,10 +260,11 @@ if ($RegistryMode -eq "acr") {
         }
     }
 } else {
-    $regServer = $cfg.registry.ghcrOrg
+    $regServer = "ghcr.io"
+    $regOrg    = if ($cfg.registry.ghcrOrg) { $cfg.registry.ghcrOrg } else { "ghcr.io/scientific-biotech-specialties-inc" }
     $regUser   = if ($secrets.ghcrUsername) { $secrets.ghcrUsername } else { "" }
     $regPass   = if ($secrets.ghcrToken) { $secrets.ghcrToken } else { "" }
-    Write-Host "`n[2/4] Pulling pre-built images from $regServer (zero build time, zero local upload)." -ForegroundColor Green
+    Write-Host "`n[2/4] Pulling pre-built images from $regOrg (zero build time, zero local upload)." -ForegroundColor Green
 }
 
 # --------------------------------------------------------------------------
@@ -277,6 +279,7 @@ $allParams["imageTag"]        = $ImageTag
 $allParams["minReplicas"]     = $MinReplicas
 $allParams["registryMode"]    = $RegistryMode
 $allParams["registryServer"]  = $regServer
+$allParams["registryOrg"]     = if ($RegistryMode -eq "ghcr") { $regOrg } else { "" }
 $allParams["registryUser"]    = $regUser
 $allParams["registryPassword"]= $regPass
 $allParams["acrName"]         = $acrName
@@ -314,10 +317,44 @@ $allParams["supabaseRegion"]     = if ($ext.supabaseRegion) { $ext.supabaseRegio
 $allParams["supabaseEndpoint"]   = if ($ext.supabaseEndpoint) { $ext.supabaseEndpoint } else { "" }
 $allParams["brevoBaseUrl"]       = if ($ext.brevoBaseUrl) { $ext.brevoBaseUrl } else { "https://api.brevo.com/v3" }
 $allParams["brevoWebhookHeader"] = if ($ext.brevoWebhookHeader) { $ext.brevoWebhookHeader } else { "X-Brevo-Webhook-Secret" }
+$allParams["brevoTemplateWelcomeId"]        = if ($ext.brevoTemplateWelcomeId) { [string]$ext.brevoTemplateWelcomeId } else { "1" }
+$allParams["brevoTemplateResetId"]          = if ($ext.brevoTemplateResetId) { [string]$ext.brevoTemplateResetId } else { "2" }
+$allParams["brevoTemplateVerificationId"]   = if ($ext.brevoTemplateVerificationId) { [string]$ext.brevoTemplateVerificationId } else { "3" }
+$allParams["brevoTemplateConfirmationId"]   = if ($ext.brevoTemplateConfirmationId) { [string]$ext.brevoTemplateConfirmationId } else { "4" }
+# Real sender address belongs in secrets.prod.json ("mailFromAddress"), which overrides this below.
+$allParams["mailFromAddress"]                          = if ($ext.mailFromAddress) { $ext.mailFromAddress } else { "noreply@sbsi.tech" }
+$allParams["mailFromName"]                             = if ($ext.mailFromName) { $ext.mailFromName } else { "SBSI" }
 
-# Ingest secrets
+# Ticketing customer portal (spec 0044): custom domain and customer token enforcement come from config.
+$tsCfg = $cfg.subgroups.ticketing
+$allParams["customerPortalHostname"]      = if ($tsCfg -and $tsCfg.customerPortalHostname) { [string]$tsCfg.customerPortalHostname } else { "" }
+$allParams["customerPortalCertificateId"] = if ($tsCfg -and $tsCfg.customerPortalCertificateId) { [string]$tsCfg.customerPortalCertificateId } else { "" }
+# No certificate id in config (it embeds the subscription id, so it stays out of this public repo and
+# changes on every account rotation): look up the environment's managed certificate for the hostname.
+if ($allParams["customerPortalHostname"] -and -not $allParams["customerPortalCertificateId"]) {
+    $certId = az containerapp env certificate list -g $Resource -n $EnvironmentName --managed-certificates-only `
+        --query "[?properties.subjectName=='$($allParams["customerPortalHostname"])' && properties.provisioningState=='Succeeded'].id | [0]" -o tsv 2>$null
+    if ($certId) {
+        $allParams["customerPortalCertificateId"] = $certId.Trim()
+        Write-Host "  Customer portal certificate found for $($allParams["customerPortalHostname"])." -ForegroundColor DarkGray
+    } else {
+        Write-Host "  No managed certificate for $($allParams["customerPortalHostname"]) yet; the hostname is added without HTTPS binding. Bind it, then redeploy." -ForegroundColor Yellow
+    }
+}
+$allParams["ticketingEdgeEnforce"]        = [bool]($tsCfg -and $tsCfg.edgeEnforce)
+
+# Shared data stores when -Module does not redeploy them (e.g. -Module ticketing). Without these the apps
+# would be redeployed with empty DB_HOST / REDIS_HOST / MONGODB_HOST and lose their databases.
+if (-not $deployStores) {
+    $st = $cfg.sharedStores
+    $allParams["externalMysqlHost"] = if ($st -and $st.mysqlHost) { [string]$st.mysqlHost } else { "shared-mysql" }
+    $allParams["externalRedisHost"] = if ($st -and $st.redisHost) { [string]$st.redisHost } else { "shared-redis" }
+    $allParams["externalMongoHost"] = if ($st -and $st.mongoHost) { [string]$st.mongoHost } else { "shared-mongo" }
+}
+
+# Ingest secrets (skip ghcrUsername/ghcrToken which are mapped above to registryUser/registryPassword)
 foreach ($p in $secrets.PSObject.Properties) {
-    if (-not $p.Name.StartsWith('//')) { $allParams[$p.Name] = $p.Value }
+    if (-not $p.Name.StartsWith('//') -and $p.Name -ne 'ghcrUsername' -and $p.Name -ne 'ghcrToken') { $allParams[$p.Name] = $p.Value }
 }
 
 $inner = @{}
@@ -378,6 +415,11 @@ if ($deployTicketing -and $appsDeploy.ticketingWebFqdn) {
     }
     $cfg.subgroups.ticketing | Add-Member -NotePropertyName 'webUrl' -NotePropertyValue $fqdns["ticketingWeb"] -Force
 }
+if ($deployTicketing -and $appsDeploy.customerPortalFqdn -and $appsDeploy.customerPortalFqdn.value) {
+    # Spec 0044: the customer portal is NOT routed through auth-proxy; it has its own public address.
+    $fqdns["customerPortal"] = "https://$($appsDeploy.customerPortalFqdn.value)"
+    $cfg.subgroups.ticketing | Add-Member -NotePropertyName 'customerPortalUrl' -NotePropertyValue $fqdns["customerPortal"] -Force
+}
 
 # Save updated config
 $cfg | ConvertTo-Json -Depth 6 | Set-Content -Path $ConfigFile -Encoding utf8
@@ -390,6 +432,9 @@ if ($fqdns.authProxy) {
     Write-Host "  - PRS Module                 : $($fqdns.authProxy)/prs"
     Write-Host "  - CMS Module                 : $($fqdns.authProxy)/cms"
     Write-Host "  - Ticketing Module           : $($fqdns.authProxy)/ticketing"
+    if ($fqdns.customerPortal) {
+        Write-Host "Customer Portal (separate URL, never via auth-proxy): $($fqdns.customerPortal)" -ForegroundColor Cyan
+    }
 } else {
     Write-Host "Subgroup Deployed Successfully!" -ForegroundColor Green
     foreach ($k in $fqdns.Keys) {

@@ -55,8 +55,12 @@ param brevoBaseUrl string = 'https://api.brevo.com/v3'
 @secure()
 param brevoWebhookSecret string = ''
 param brevoWebhookHeader string = 'X-Brevo-Webhook-Secret'
-param mailFromAddress string = 'noreply@capstone.local'
-param mailFromName string = 'Capstone Auth'
+param brevoTemplateWelcomeId string = '1'
+param brevoTemplateResetId string = '2'
+param brevoTemplateVerificationId string = '3'
+param brevoTemplateConfirmationId string = '4'
+param mailFromAddress string = 'noreply@sbsi.tech'
+param mailFromName string = 'SBSI'
 param vendorManagementUrl string = ''
 
 // Subgroup URLs routed through auth-proxy
@@ -223,11 +227,15 @@ resource authApi 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'MAIL_MAILER', value: 'log' }
             { name: 'MAIL_FROM_ADDRESS', value: mailFromAddress }
             { name: 'MAIL_FROM_NAME', value: mailFromName }
-            { name: 'EMAIL_NOTIFICATIONS_PROVIDER', value: 'log' }
+            { name: 'EMAIL_NOTIFICATIONS_PROVIDER', value: !empty(brevoApiKey) ? 'brevo' : 'log' }
             { name: 'BREVO_BASE_URL', value: brevoBaseUrl }
             { name: 'BREVO_API_KEY', secretRef: 'brevo-key' }
             { name: 'BREVO_WEBHOOK_SECRET', value: brevoWebhookSecret }
             { name: 'BREVO_WEBHOOK_SECRET_HEADER', value: brevoWebhookHeader }
+            { name: 'BREVO_TEMPLATE_WELCOME_TEMP_PASSWORD', value: brevoTemplateWelcomeId }
+            { name: 'BREVO_TEMPLATE_PASSWORD_RESET', value: brevoTemplateResetId }
+            { name: 'BREVO_TEMPLATE_EMAIL_VERIFICATION', value: brevoTemplateVerificationId }
+            { name: 'BREVO_TEMPLATE_PASSWORD_CHANGED_CONFIRMATION', value: brevoTemplateConfirmationId }
           ]
         }
       ]
@@ -284,8 +292,13 @@ resource authWorker 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'REDIS_PORT', value: redisPort }
             { name: 'QUEUE_CONNECTION', value: 'redis' }
             { name: 'MAIL_MAILER', value: 'log' }
-            { name: 'EMAIL_NOTIFICATIONS_PROVIDER', value: 'log' }
+            { name: 'EMAIL_NOTIFICATIONS_PROVIDER', value: !empty(brevoApiKey) ? 'brevo' : 'log' }
+            { name: 'BREVO_BASE_URL', value: brevoBaseUrl }
             { name: 'BREVO_API_KEY', secretRef: 'brevo-key' }
+            { name: 'BREVO_TEMPLATE_WELCOME_TEMP_PASSWORD', value: brevoTemplateWelcomeId }
+            { name: 'BREVO_TEMPLATE_PASSWORD_RESET', value: brevoTemplateResetId }
+            { name: 'BREVO_TEMPLATE_EMAIL_VERIFICATION', value: brevoTemplateVerificationId }
+            { name: 'BREVO_TEMPLATE_PASSWORD_CHANGED_CONFIRMATION', value: brevoTemplateConfirmationId }
             { name: 'MAIL_PASSWORD', secretRef: 'mail-password' }
           ]
         }

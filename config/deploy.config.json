@@ -2,6 +2,11 @@
     "location":  "eastasia",
     "resourceGroup":  "rg-capstone",
     "environmentName":  "capstone-env",
+    "sharedStores":  {
+                         "mysqlHost":  "shared-mysql",
+                         "redisHost":  "shared-redis",
+                         "mongoHost":  "shared-mongo"
+                     },
     "registry":  {
                      "mode":  "ghcr",
                      "ghcrOrg":  "ghcr.io/scientific-biotech-specialties-inc",
@@ -21,7 +26,7 @@
                     "ocr":  true,
                     "prs":  false,
                     "cms":  false,
-                    "ticketing":  false
+                    "ticketing":  true
                 },
     "subgroups":  {
                       "serms":  {
@@ -45,9 +50,13 @@
                                   "analyticsUrl":  ""
                               },
                       "ticketing":  {
-                                        "mode":  "external",
-                                        "webUrl":  "",
-                                        "gatewayUrl":  ""
+                                        "mode":  "internal",
+                                        "gatewayUrl":  "http://ticketing-gateway.bravecoast-9e1fd851.eastasia.azurecontainerapps.io",
+                                        "customerPortalHostname":  "support.sbsi.tech",
+                                        "customerPortalCertificateId":  "",
+                                        "edgeEnforce":  false,
+                                        "webUrl":  "http://ticketing-web.bravecoast-9e1fd851.eastasia.azurecontainerapps.io",
+                                        "customerPortalUrl":  "https://support.sbsi.tech"
                                     }
                   },
     "externalServices":  {
@@ -56,6 +65,12 @@
                              "supabaseRegion":  "ap-southeast-1",
                              "supabaseEndpoint":  "https://vbabvrcfqcmvvjwmzuwx.storage.supabase.co/storage/v1/s3",
                              "brevoBaseUrl":  "https://api.brevo.com/v3",
-                             "brevoWebhookHeader":  "X-Brevo-Webhook-Secret"
+                             "brevoWebhookHeader":  "X-Brevo-Webhook-Secret",
+                             "brevoTemplateWelcomeId":  "1",
+                             "brevoTemplateResetId":  "2",
+                             "brevoTemplateVerificationId":  "3",
+                             "brevoTemplateConfirmationId":  "4",
+                             "mailFromAddress":  "",
+                             "mailFromName":  "SBSI"
                          }
 }
