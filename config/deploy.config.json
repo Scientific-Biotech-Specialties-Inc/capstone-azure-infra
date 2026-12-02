@@ -31,8 +31,8 @@
                                 },
                       "prs":  {
                                   "mode":  "external",
-                                  "webUrl":  "",
-                                  "apiUrl":  ""
+                                  "webUrl":  "https://prs-web.lemonsky-c51db4f3.eastasia.azurecontainerapps.io",
+                                  "apiUrl":  "https://prs-api.lemonsky-c51db4f3.eastasia.azurecontainerapps.io"
                               },
                       "cms":  {
                                   "mode":  "external",
