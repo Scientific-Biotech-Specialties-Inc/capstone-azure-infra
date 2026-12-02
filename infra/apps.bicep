@@ -94,6 +94,8 @@ param mailFromAddress string = 'noreply@sbsi.tech'
 param mailFromName string = 'SBSI'
 param emailNotificationsProvider string = 'brevo'
 param frontendUrl string = 'https://sbsi.tech'
+param customDomainHostname string = ''
+param customDomainCertificateId string = ''
 param brevoTemplateWelcome string = '4'
 param brevoTemplateReset string = '5'
 param brevoTemplateVerify string = '6'
@@ -338,6 +340,8 @@ module auth 'modules/auth.bicep' = if (deployAuth) {
     mailFromName: mailFromName
     emailNotificationsProvider: emailNotificationsProvider
     frontendUrl: frontendUrl
+    customDomainHostname: customDomainHostname
+    customDomainCertificateId: customDomainCertificateId
     brevoTemplateWelcome: brevoTemplateWelcome
     brevoTemplateReset: brevoTemplateReset
     brevoTemplateVerify: brevoTemplateVerify

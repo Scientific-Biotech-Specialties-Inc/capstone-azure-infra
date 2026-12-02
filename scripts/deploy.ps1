@@ -359,6 +359,15 @@ $allParams["supabaseEndpoint"]                         = if ($ext.supabaseEndpoi
 $allParams["brevoBaseUrl"]                             = if ($ext.brevoBaseUrl) { $ext.brevoBaseUrl } else { "https://api.brevo.com/v3" }
 $allParams["brevoWebhookHeader"]                       = if ($ext.brevoWebhookHeader) { $ext.brevoWebhookHeader } else { "X-Brevo-Webhook-Secret" }
 $allParams["frontendUrl"]                              = if ($ext.frontendUrl) { $ext.frontendUrl } else { "https://sbsi.tech" }
+
+# Preserve any custom domain + managed certificate already bound to auth-proxy
+if ($deployAuth) {
+    $existingDomains = az containerapp hostname list -n "auth-proxy" -g $Resource -o json 2>$null | ConvertFrom-Json
+    if ($existingDomains -and $existingDomains.Count -gt 0) {
+        $allParams["customDomainHostname"]      = $existingDomains[0].name
+        $allParams["customDomainCertificateId"] = $existingDomains[0].certificateId
+    }
+}
 $allParams["mailMailer"]                               = if ($ext.mailMailer) { $ext.mailMailer } else { "log" }
 $allParams["mailFromAddress"]                          = if ($ext.mailFromAddress) { $ext.mailFromAddress } else { "noreply@sbsi.tech" }
 $allParams["mailFromName"]                             = if ($ext.mailFromName) { $ext.mailFromName } else { "SBSI" }

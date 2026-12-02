@@ -37,7 +37,7 @@ on:
 
 env:
   RG: rg-capstone
-  LOCATION: eastus
+  LOCATION: eastasia
   ENV: capstone-env
   IMAGE_TAG: latest
 
@@ -156,6 +156,15 @@ jobs:
                 CMS_ANALYTICS_URL) cms_params+=("externalCmsAnalyticsUrl=$url") ;;
               esac
             done <<< "$cms_routes"
+
+            # Preserve any custom domain + managed certificate already bound to auth-proxy
+            domain_info=$(az containerapp hostname list -n auth-proxy -g "$RG" --query "[0].[name,certificateId]" -o tsv 2>/dev/null || true)
+            if [ -n "$domain_info" ]; then
+              IFS=$'\t' read -r custom_host custom_cert <<< "$domain_info"
+              if [ -n "$custom_host" ] && [ -n "$custom_cert" ]; then
+                cms_params+=("customDomainHostname=$custom_host" "customDomainCertificateId=$custom_cert")
+              fi
+            fi
           fi
 
           az deployment group create -g ${{ env.RG }} -n capstone-apps-deploy \

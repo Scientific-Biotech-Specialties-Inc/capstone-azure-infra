@@ -60,6 +60,8 @@ param mailFromAddress string = 'noreply@sbsi.tech'
 param mailFromName string = 'SBSI'
 param emailNotificationsProvider string = 'brevo'
 param frontendUrl string = 'https://sbsi.tech'
+param customDomainHostname string = ''
+param customDomainCertificateId string = ''
 param brevoTemplateWelcome string = '4'
 param brevoTemplateReset string = '5'
 param brevoTemplateVerify string = '6'
@@ -122,6 +124,13 @@ resource authProxy 'Microsoft.App/containerApps@2024-03-01' = {
         targetPort: 5173
         transport: 'http'
         allowInsecure: false
+        customDomains: !empty(customDomainHostname) && !empty(customDomainCertificateId) ? [
+          {
+            name: customDomainHostname
+            bindingType: 'SniEnabled'
+            certificateId: customDomainCertificateId
+          }
+        ] : []
       }
       registries: registryConfig
       secrets: registrySecret
