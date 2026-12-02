@@ -55,9 +55,42 @@ param brevoBaseUrl string = 'https://api.brevo.com/v3'
 @secure()
 param brevoWebhookSecret string = ''
 param brevoWebhookHeader string = 'X-Brevo-Webhook-Secret'
-param mailFromAddress string = 'noreply@capstone.local'
-param mailFromName string = 'Capstone Auth'
+param mailMailer string = 'log'
+param mailFromAddress string = 'noreply@sbsi.tech'
+param mailFromName string = 'SBSI'
+param emailNotificationsProvider string = 'brevo'
+param frontendUrl string = 'https://sbsi.tech'
+param brevoTemplateWelcome string = '4'
+param brevoTemplateReset string = '5'
+param brevoTemplateVerify string = '6'
+param brevoTemplateChanged string = '7'
 param vendorManagementUrl string = ''
+
+var hasBrevoWebhookSecret = !empty(brevoWebhookSecret)
+var brevoWebhookSecrets = hasBrevoWebhookSecret ? [
+  { name: 'brevo-webhook-secret', value: brevoWebhookSecret }
+] : []
+var brevoWebhookEnv = hasBrevoWebhookSecret ? [
+  { name: 'BREVO_WEBHOOK_SECRET', secretRef: 'brevo-webhook-secret' }
+] : [
+  { name: 'BREVO_WEBHOOK_SECRET', value: '' }
+]
+
+// Shared mail, Brevo, and URL environment variables for auth-api and auth-worker
+var commonEmailEnv = [
+  { name: 'APP_URL', value: frontendUrl }
+  { name: 'FRONTEND_URL', value: frontendUrl }
+  { name: 'MAIL_MAILER', value: mailMailer }
+  { name: 'MAIL_FROM_ADDRESS', value: mailFromAddress }
+  { name: 'MAIL_FROM_NAME', value: mailFromName }
+  { name: 'EMAIL_NOTIFICATIONS_PROVIDER', value: emailNotificationsProvider }
+  { name: 'BREVO_BASE_URL', value: brevoBaseUrl }
+  { name: 'BREVO_API_KEY', secretRef: 'brevo-key' }
+  { name: 'BREVO_TEMPLATE_WELCOME_TEMP_PASSWORD', value: brevoTemplateWelcome }
+  { name: 'BREVO_TEMPLATE_PASSWORD_RESET', value: brevoTemplateReset }
+  { name: 'BREVO_TEMPLATE_EMAIL_VERIFICATION', value: brevoTemplateVerify }
+  { name: 'BREVO_TEMPLATE_PASSWORD_CHANGED_CONFIRMATION', value: brevoTemplateChanged }
+]
 
 // Subgroup URLs routed through auth-proxy
 param sermsWebUrl string = ''
@@ -193,7 +226,7 @@ resource authApi 'Microsoft.App/containerApps@2024-03-01' = {
         { name: 'internal-secret', value: internalEncryptionKey }
         { name: 'mail-password', value: mailPassword }
         { name: 'brevo-key', value: brevoApiKey }
-      ])
+      ], brevoWebhookSecrets)
     }
     template: {
       containers: [
@@ -201,7 +234,7 @@ resource authApi 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'auth-api'
           image: authApiImage
           resources: { cpu: json('0.5'), memory: '1.0Gi' }
-          env: [
+          env: concat([
             { name: 'APP_ENV', value: 'production' }
             { name: 'APP_DEBUG', value: 'false' }
             { name: 'APP_KEY', secretRef: 'app-key' }
@@ -216,19 +249,13 @@ resource authApi 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'REDIS_HOST', value: redisHost }
             { name: 'REDIS_PORT', value: redisPort }
             { name: 'REDIS_PASSWORD', value: '' }
+            { name: 'REDIS_PREFIX', value: 'auth-' }
             { name: 'CACHE_STORE', value: 'redis' }
             { name: 'QUEUE_CONNECTION', value: 'redis' }
             { name: 'INTERNAL_SERVICE_SECRET', secretRef: 'internal-secret' }
             { name: 'VENDOR_MANAGEMENT_URL', value: vendorManagementUrl }
-            { name: 'MAIL_MAILER', value: 'log' }
-            { name: 'MAIL_FROM_ADDRESS', value: mailFromAddress }
-            { name: 'MAIL_FROM_NAME', value: mailFromName }
-            { name: 'EMAIL_NOTIFICATIONS_PROVIDER', value: 'log' }
-            { name: 'BREVO_BASE_URL', value: brevoBaseUrl }
-            { name: 'BREVO_API_KEY', secretRef: 'brevo-key' }
-            { name: 'BREVO_WEBHOOK_SECRET', value: brevoWebhookSecret }
             { name: 'BREVO_WEBHOOK_SECRET_HEADER', value: brevoWebhookHeader }
-          ]
+          ], commonEmailEnv, brevoWebhookEnv)
         }
       ]
       scale: {
@@ -272,7 +299,7 @@ resource authWorker 'Microsoft.App/containerApps@2024-03-01' = {
           command: [ 'php' ]
           args: [ 'artisan', 'queue:work', '--tries=3', '--sleep=3' ]
           resources: { cpu: json('0.25'), memory: '0.5Gi' }
-          env: [
+          env: concat([
             { name: 'APP_ENV', value: 'production' }
             { name: 'APP_KEY', secretRef: 'app-key' }
             { name: 'INTERNAL_ENCRYPTION_KEY', secretRef: 'encryption-key' }
@@ -280,14 +307,14 @@ resource authWorker 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'DB_DATABASE', value: 'capstone_auth' }
             { name: 'DB_USERNAME', value: 'root' }
             { name: 'DB_PASSWORD', secretRef: 'db-password' }
+            { name: 'REDIS_CLIENT', value: 'phpredis' }
             { name: 'REDIS_HOST', value: redisHost }
             { name: 'REDIS_PORT', value: redisPort }
+            { name: 'REDIS_PASSWORD', value: '' }
+            { name: 'REDIS_PREFIX', value: 'auth-' }
             { name: 'QUEUE_CONNECTION', value: 'redis' }
-            { name: 'MAIL_MAILER', value: 'log' }
-            { name: 'EMAIL_NOTIFICATIONS_PROVIDER', value: 'log' }
-            { name: 'BREVO_API_KEY', secretRef: 'brevo-key' }
             { name: 'MAIL_PASSWORD', secretRef: 'mail-password' }
-          ]
+          ], commonEmailEnv)
         }
       ]
       scale: {
@@ -300,7 +327,7 @@ resource authWorker 'Microsoft.App/containerApps@2024-03-01' = {
               type: 'redis'
               metadata: {
                 address: '${redisHost}:${redisPort}'
-                listName: 'queues:default'
+                listName: 'auth-queues:default'
                 listLength: '1'
               }
             }

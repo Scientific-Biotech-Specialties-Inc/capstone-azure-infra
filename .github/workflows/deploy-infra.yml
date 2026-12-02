@@ -176,5 +176,6 @@ jobs:
                aiServiceApiKey="${{ secrets.AI_SERVICE_API_KEY }}" \
                prsApiKey="${{ secrets.PRS_API_KEY }}" \
                brevoApiKey="${{ secrets.BREVO_API_KEY }}" \
+               brevoWebhookSecret="${{ secrets.BREVO_WEBHOOK_SECRET }}" \
                mailPassword="${{ secrets.MAIL_PASSWORD }}" \
                "${cms_params[@]}"

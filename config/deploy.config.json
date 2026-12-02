@@ -56,6 +56,15 @@
                              "supabaseRegion":  "ap-southeast-1",
                              "supabaseEndpoint":  "https://vbabvrcfqcmvvjwmzuwx.storage.supabase.co/storage/v1/s3",
                              "brevoBaseUrl":  "https://api.brevo.com/v3",
-                             "brevoWebhookHeader":  "X-Brevo-Webhook-Secret"
+                             "brevoWebhookHeader":  "X-Brevo-Webhook-Secret",
+                             "frontendUrl":  "https://sbsi.tech",
+                             "mailMailer":  "log",
+                             "mailFromAddress":  "noreply@sbsi.tech",
+                             "mailFromName":  "SBSI",
+                             "emailNotificationsProvider":  "brevo",
+                             "brevoTemplateWelcomeTempPassword":  "4",
+                             "brevoTemplatePasswordReset":  "5",
+                             "brevoTemplateEmailVerification":  "6",
+                             "brevoTemplatePasswordChangedConfirmation":  "7"
                          }
 }

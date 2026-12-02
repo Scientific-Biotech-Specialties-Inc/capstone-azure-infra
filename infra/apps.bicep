@@ -89,8 +89,15 @@ param supabaseRegion string = ''
 param supabaseEndpoint string = ''
 param brevoBaseUrl string = 'https://api.brevo.com/v3'
 param brevoWebhookHeader string = 'X-Brevo-Webhook-Secret'
-param mailFromAddress string = 'noreply@capstone.local'
-param mailFromName string = 'Capstone Auth'
+param mailMailer string = 'log'
+param mailFromAddress string = 'noreply@sbsi.tech'
+param mailFromName string = 'SBSI'
+param emailNotificationsProvider string = 'brevo'
+param frontendUrl string = 'https://sbsi.tech'
+param brevoTemplateWelcome string = '4'
+param brevoTemplateReset string = '5'
+param brevoTemplateVerify string = '6'
+param brevoTemplateChanged string = '7'
 param vendorManagementUrl string = ''
 param cmsPostgresUsername string = ''
 param cmsMeilisearchUrl string = ''
@@ -326,8 +333,15 @@ module auth 'modules/auth.bicep' = if (deployAuth) {
     brevoBaseUrl: brevoBaseUrl
     brevoWebhookSecret: brevoWebhookSecret
     brevoWebhookHeader: brevoWebhookHeader
+    mailMailer: mailMailer
     mailFromAddress: mailFromAddress
     mailFromName: mailFromName
+    emailNotificationsProvider: emailNotificationsProvider
+    frontendUrl: frontendUrl
+    brevoTemplateWelcome: brevoTemplateWelcome
+    brevoTemplateReset: brevoTemplateReset
+    brevoTemplateVerify: brevoTemplateVerify
+    brevoTemplateChanged: brevoTemplateChanged
     vendorManagementUrl: vendorManagementUrl
     sermsWebUrl: routedSermsWebUrl
     sermsApiUrl: routedSermsApiUrl

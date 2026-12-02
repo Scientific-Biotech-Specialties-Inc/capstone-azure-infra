@@ -326,8 +326,8 @@ $allParams["deployPrs"]       = $deployPrs
 $allParams["deployCms"]       = $deployCms
 $allParams["deployTicketing"] = $deployTicketing
 
-# A CMS-only deployment reuses the stores in the existing managed environment.
-if ($deployCms -and -not $deployStores) {
+# Single-module deployments reuse the shared data stores in the existing managed environment.
+if (-not $deployStores -and ($deployAuth -or $deploySerms -or $deployOcr -or $deployPrs -or $deployCms -or $deployTicketing)) {
     $allParams["externalMysqlHost"]    = "shared-mysql"
     $allParams["externalRedisHost"]    = "shared-redis"
     $allParams["externalPostgresHost"] = "shared-postgres"
@@ -352,12 +352,21 @@ $allParams["externalTicketingGatewayUrl"]  = if ($sub.ticketing.gatewayUrl) { $s
 
 # Third party configs
 $ext = $cfg.externalServices
-$allParams["supabaseUrl"]        = if ($ext.supabaseUrl) { $ext.supabaseUrl } else { "" }
-$allParams["supabaseBucket"]     = if ($ext.supabaseBucket) { $ext.supabaseBucket } else { "" }
-$allParams["supabaseRegion"]     = if ($ext.supabaseRegion) { $ext.supabaseRegion } else { "" }
-$allParams["supabaseEndpoint"]   = if ($ext.supabaseEndpoint) { $ext.supabaseEndpoint } else { "" }
-$allParams["brevoBaseUrl"]       = if ($ext.brevoBaseUrl) { $ext.brevoBaseUrl } else { "https://api.brevo.com/v3" }
-$allParams["brevoWebhookHeader"] = if ($ext.brevoWebhookHeader) { $ext.brevoWebhookHeader } else { "X-Brevo-Webhook-Secret" }
+$allParams["supabaseUrl"]                              = if ($ext.supabaseUrl) { $ext.supabaseUrl } else { "" }
+$allParams["supabaseBucket"]                           = if ($ext.supabaseBucket) { $ext.supabaseBucket } else { "" }
+$allParams["supabaseRegion"]                           = if ($ext.supabaseRegion) { $ext.supabaseRegion } else { "" }
+$allParams["supabaseEndpoint"]                         = if ($ext.supabaseEndpoint) { $ext.supabaseEndpoint } else { "" }
+$allParams["brevoBaseUrl"]                             = if ($ext.brevoBaseUrl) { $ext.brevoBaseUrl } else { "https://api.brevo.com/v3" }
+$allParams["brevoWebhookHeader"]                       = if ($ext.brevoWebhookHeader) { $ext.brevoWebhookHeader } else { "X-Brevo-Webhook-Secret" }
+$allParams["frontendUrl"]                              = if ($ext.frontendUrl) { $ext.frontendUrl } else { "https://sbsi.tech" }
+$allParams["mailMailer"]                               = if ($ext.mailMailer) { $ext.mailMailer } else { "log" }
+$allParams["mailFromAddress"]                          = if ($ext.mailFromAddress) { $ext.mailFromAddress } else { "noreply@sbsi.tech" }
+$allParams["mailFromName"]                             = if ($ext.mailFromName) { $ext.mailFromName } else { "SBSI" }
+$allParams["emailNotificationsProvider"]               = if ($ext.emailNotificationsProvider) { $ext.emailNotificationsProvider } else { "brevo" }
+$allParams["brevoTemplateWelcome"]                    = if ($ext.brevoTemplateWelcomeTempPassword) { [string]$ext.brevoTemplateWelcomeTempPassword } else { "4" }
+$allParams["brevoTemplateReset"]                      = if ($ext.brevoTemplatePasswordReset) { [string]$ext.brevoTemplatePasswordReset } else { "5" }
+$allParams["brevoTemplateVerify"]                     = if ($ext.brevoTemplateEmailVerification) { [string]$ext.brevoTemplateEmailVerification } else { "6" }
+$allParams["brevoTemplateChanged"]                    = if ($ext.brevoTemplatePasswordChangedConfirmation) { [string]$ext.brevoTemplatePasswordChangedConfirmation } else { "7" }
 
 # Ingest secrets (skip ghcrUsername/ghcrToken which are already mapped to registryUser/registryPassword)
 foreach ($p in $secrets.PSObject.Properties) {
