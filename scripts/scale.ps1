@@ -42,7 +42,10 @@ if (-not $apps -or $apps.Count -eq 0) {
     return
 }
 
-$dbApps = @("shared-mysql", "shared-redis", "shared-postgres", "shared-mongo")
+# TCP apps: Container Apps cannot wake them from zero, so Serverless keeps them at 1.
+# SleepAll still takes them to 0. Without the Azure Files volumes in stores.bicep that ERASES
+# MySQL/Mongo data, so only use SleepAll once those volumes are deployed.
+$dbApps = @("shared-mysql", "shared-redis", "shared-postgres", "shared-mongo", "clamav")
 
 Write-Host "Applying Scaling Profile: $Mode..." -ForegroundColor Green
 

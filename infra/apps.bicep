@@ -42,6 +42,9 @@ param deployPrs bool = false
 param deployCms bool = false
 param deployTicketing bool = false
 
+@description('Keep shared-mysql / shared-mongo data on Azure Files volumes (stores.bicep). Opt-in: switching it on restarts both databases onto empty shares once. deploy.ps1 -PersistDatabases sets it, and keeps it on once the volumes exist.')
+param persistDatabases bool = false
+
 // ---------------------------------------------------------------------------
 // Secure secrets
 // ---------------------------------------------------------------------------
@@ -71,6 +74,8 @@ param brevoApiKey string = ''
 param mailPassword string = ''
 @secure()
 param brevoWebhookSecret string = ''
+@secure()
+param authPublicKey string = ''
 @secure()
 param cmsAppKey string = ''
 @secure()
@@ -154,6 +159,8 @@ module stores 'modules/stores.bicep' = if (deployStores) {
     mysqlRootPassword: mysqlRootPassword
     postgresPassword: postgresPassword
     mysqlImage: registryMode == 'acr' ? '${imgPrefix}mysql-init:${imageTag}' : 'docker.io/library/mysql:8.0'
+    persistMysql: persistDatabases
+    persistMongo: persistDatabases
   }
 }
 
@@ -277,6 +284,24 @@ module cms 'modules/cms.bicep' = if (deployCms) {
 // ---------------------------------------------------------------------------
 // 6. Ticketing Module
 // ---------------------------------------------------------------------------
+// Spec 0044: bump this to a commit SHA that CI built WITH the customer-ticketing-web job before the
+// first deploy that includes the customer portal; older SHAs have no customer-ticketing-web image.
+// c5a5515 (2026-12-02): requires a stable APP_KEY per backend service (see ticketingAppKeys).
+param ticketingImageTag string = 'c5a551575dd8e07830a0bc05b2f03b118b45228e'
+
+@secure()
+@description('Laravel APP_KEY per ticketing backend service, keyed by container app name. Set in secrets.prod.json.')
+param ticketingAppKeys object = {}
+
+// Spec 0044: customer portal domain, shared Passport keypair, and customer token enforcement.
+param customerPortalHostname string = ''
+param customerPortalCertificateId string = ''
+@secure()
+param passportPrivateKey string = ''
+@secure()
+param passportPublicKey string = ''
+param ticketingEdgeEnforce bool = false
+
 module ticketing 'modules/ticketing.bicep' = if (deployTicketing) {
   name: 'ticketing-deploy'
   params: {
@@ -286,13 +311,33 @@ module ticketing 'modules/ticketing.bicep' = if (deployTicketing) {
     registryServer: cleanRegistryServer
     registryUser: registryUser
     registryPassword: registryPassword
-    ticketingWebImage: '${imgPrefix}ticketing-web:${imageTag}'
-    ticketingGatewayImage: '${imgPrefix}ticketing-gateway:${imageTag}'
+    ticketingWebImage: '${imgPrefix}ticketing-web:${ticketingImageTag}'
+    ticketingGatewayImage: '${imgPrefix}ticketing-gateway:${ticketingImageTag}'
+    ticketServiceImage: '${imgPrefix}ticket-service:${ticketingImageTag}'
+    employeeServiceImage: '${imgPrefix}employee-service:${ticketingImageTag}'
+    customerServiceImage: '${imgPrefix}customer-service:${ticketingImageTag}'
+    configurationServiceImage: '${imgPrefix}configuration-service:${ticketingImageTag}'
+    attachmentServiceImage: '${imgPrefix}attachment-service:${ticketingImageTag}'
+    messagingServiceImage: '${imgPrefix}messaging-service:${ticketingImageTag}'
+    notificationServiceImage: '${imgPrefix}notification-service:${ticketingImageTag}'
+    analyticsServiceImage: '${imgPrefix}analytics-service:${ticketingImageTag}'
+    aiServiceImage: '${imgPrefix}ai-service:${ticketingImageTag}'
+    customerPortalImage: '${imgPrefix}customer-ticketing-web:${ticketingImageTag}'
+    customerPortalHostname: customerPortalHostname
+    customerPortalCertificateId: customerPortalCertificateId
+    passportPrivateKey: passportPrivateKey
+    passportPublicKey: passportPublicKey
+    ticketingEdgeEnforce: ticketingEdgeEnforce
+    appKeys: ticketingAppKeys
     mysqlPassword: mysqlRootPassword
     jwtSecret: jwtSecret
+    internalEncryptionKey: internalEncryptionKey
+    authPublicKey: authPublicKey
     mysqlHost: activeMysqlHost
     redisHost: activeRedisHost
-    authServiceUrl: 'http://auth-api'
+    mongoHost: activeMongoHost
+    // Permanent front-door domain: survives auth account rotations (auth-proxy routes /api/* to auth-api).
+    authServiceUrl: deployAuth ? 'http://auth-api' : 'https://sbsi.tech'
   }
 }
 
@@ -378,3 +423,4 @@ output notificationFqdn string = deployCms ? cms!.outputs.notificationFqdn : ext
 output aiServiceFqdn string = deployCms ? cms!.outputs.aiServiceFqdn : externalCmsAiUrl
 output analyticsServiceFqdn string = deployCms ? cms!.outputs.analyticsServiceFqdn : externalCmsAnalyticsUrl
 output ticketingWebFqdn string = deployTicketing ? ticketing!.outputs.ticketingWebFqdn : externalTicketingWebUrl
+output customerPortalFqdn string = deployTicketing ? ticketing!.outputs.customerPortalFqdn : ''
