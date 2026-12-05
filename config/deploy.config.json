@@ -1,4 +1,4 @@
-﻿{
+{
     "location":  "eastasia",
     "resourceGroup":  "rg-capstone",
     "environmentName":  "capstone-env",
@@ -46,7 +46,11 @@
                       "ticketing":  {
                                         "mode":  "external",
                                         "webUrl":  "https://ticketing-web.bravecoast-9e1fd851.eastasia.azurecontainerapps.io",
-                                        "gatewayUrl":  "https://ticketing-gateway.bravecoast-9e1fd851.eastasia.azurecontainerapps.io"
+                                        "gatewayUrl":  "https://ticketing-gateway.bravecoast-9e1fd851.eastasia.azurecontainerapps.io",
+                                        "customerPortalHostname":  "support.sbsi.tech",
+                                        "customerPortalCertificateId":  "",
+                                        "edgeEnforce":  false,
+                                        "customerPortalUrl":  "https://support.sbsi.tech"
                                     }
                   },
     "externalServices":  {

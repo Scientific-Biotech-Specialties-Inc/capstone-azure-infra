@@ -37,6 +37,89 @@ param redisImage string = 'docker.io/library/redis:7-alpine'
 param postgresImage string = 'docker.io/pgvector/pgvector:pg16'
 param mongoImage string = 'docker.io/library/mongo:7'
 
+@description('Keep MySQL data on an Azure File Share so it survives stop/restart/scale-to-zero. Disable if MySQL fails to start on the share.')
+param persistMysql bool = false
+
+@description('Keep MongoDB data on an Azure File Share so it survives stop/restart/scale-to-zero. Disable if MongoDB fails to start on the share.')
+param persistMongo bool = false
+
+@description('Size of each database file share in GiB.')
+param dataShareQuotaGiB int = 5
+
+// ---------------------------------------------------------------------------
+// Persistent storage (Azure Files) for database data directories
+// ---------------------------------------------------------------------------
+// Without this, data lives inside the container and is erased whenever the replica stops.
+// Name follows Axiom A-06 (deterministic, never hardcoded) so account rotation needs no config.
+var persistAny = persistMysql || persistMongo
+var storageAccountName = 'capst${uniqueString(subscription().subscriptionId, resourceGroup().id)}'
+var managedEnvironmentName = last(split(managedEnvironmentId, '/'))
+
+// mysql:8.0 and mongo:7 both run as uid/gid 999. SMB shares cannot chown, so the mount presents
+// every file as owned by 999. nobrl avoids SMB byte-range lock errors from the database engines.
+var dbMountOptions = 'uid=999,gid=999,dir_mode=0750,file_mode=0640,mfsymlinks,nobrl,cache=none'
+
+resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = if (persistAny) {
+  name: storageAccountName
+  location: location
+  kind: 'StorageV2'
+  sku: { name: 'Standard_LRS' }
+  properties: {
+    minimumTlsVersion: 'TLS1_2'
+    allowBlobPublicAccess: false
+    supportsHttpsTrafficOnly: true
+    // Container Apps mounts Azure Files with the account key.
+    allowSharedKeyAccess: true
+  }
+}
+
+resource fileService 'Microsoft.Storage/storageAccounts/fileServices@2023-05-01' = if (persistAny) {
+  parent: storageAccount
+  name: 'default'
+}
+
+resource mysqlShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-05-01' = if (persistMysql) {
+  parent: fileService
+  name: 'mysql-data'
+  properties: { shareQuota: dataShareQuotaGiB }
+}
+
+resource mongoShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-05-01' = if (persistMongo) {
+  parent: fileService
+  name: 'mongo-data'
+  properties: { shareQuota: dataShareQuotaGiB }
+}
+
+resource managedEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
+  name: managedEnvironmentName
+}
+
+resource mysqlEnvStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' = if (persistMysql) {
+  parent: managedEnvironment
+  name: 'mysql-data'
+  properties: {
+    azureFile: {
+      accountName: storageAccount.name
+      accountKey: storageAccount!.listKeys().keys[0].value
+      shareName: mysqlShare.name
+      accessMode: 'ReadWrite'
+    }
+  }
+}
+
+resource mongoEnvStorage 'Microsoft.App/managedEnvironments/storages@2024-03-01' = if (persistMongo) {
+  parent: managedEnvironment
+  name: 'mongo-data'
+  properties: {
+    azureFile: {
+      accountName: storageAccount.name
+      accountKey: storageAccount!.listKeys().keys[0].value
+      shareName: mongoShare.name
+      accessMode: 'ReadWrite'
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Shared MySQL
 // ---------------------------------------------------------------------------
@@ -65,8 +148,19 @@ resource mysqlDb 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'MYSQL_USER', value: 'serms_user' }
             { name: 'MYSQL_PASSWORD', secretRef: 'root-password' }
           ]
+          volumeMounts: persistMysql ? [
+            { volumeName: 'mysql-data', mountPath: '/var/lib/mysql' }
+          ] : []
         }
       ]
+      volumes: persistMysql ? [
+        {
+          name: 'mysql-data'
+          storageType: 'AzureFile'
+          storageName: mysqlEnvStorage.name
+          mountOptions: dbMountOptions
+        }
+      ] : []
       scale: { minReplicas: minReplicas, maxReplicas: 1 }
     }
   }
@@ -148,8 +242,19 @@ resource mongo 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'shared-mongo'
           image: mongoImage
           resources: { cpu: json('0.5'), memory: '1.0Gi' }
+          volumeMounts: persistMongo ? [
+            { volumeName: 'mongo-data', mountPath: '/data/db' }
+          ] : []
         }
       ]
+      volumes: persistMongo ? [
+        {
+          name: 'mongo-data'
+          storageType: 'AzureFile'
+          storageName: mongoEnvStorage.name
+          mountOptions: dbMountOptions
+        }
+      ] : []
       scale: { minReplicas: minReplicas, maxReplicas: 1 }
     }
   }
@@ -159,3 +264,4 @@ output mysqlFqdn string = 'shared-mysql'
 output redisFqdn string = 'shared-redis'
 output postgresFqdn string = 'shared-postgres'
 output mongoFqdn string = 'shared-mongo'
+output dataStorageAccountName string = persistAny ? storageAccount.name : ''

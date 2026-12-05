@@ -16,7 +16,7 @@ Supports:
   .\scripts\deploy.ps1 -SwitchAccount
 #>
 param(
-    [ValidateSet("core", "auth", "serms", "ocr", "prs", "cms", "ticketing", "all")]
+    [ValidateSet("core", "stores", "auth", "serms", "ocr", "prs", "cms", "ticketing", "all")]
     [string[]]$Module = @("core"),
 
     [ValidateSet("ghcr", "acr")]
@@ -30,6 +30,8 @@ param(
     [switch]$SyncProxy,
     [switch]$SkipBuild,
     [switch]$DryRun,
+    # Keep shared-mysql / shared-mongo data on Azure Files (opt-in; see stores.bicep).
+    [switch]$PersistDatabases,
 
     [string]$ConfigFile = "",
     [string]$SecretsFile = "",
@@ -154,6 +156,7 @@ if ($Module -contains "all") {
 } elseif ($Module -contains "core") {
     $deployStores = $deployAuth = $deploySerms = $deployOcr = $true
 } else {
+    if ($Module -contains "stores")    { $deployStores = $true }
     if ($Module -contains "auth")      { $deployAuth = $true }
     if ($Module -contains "serms")     { $deploySerms = $true }
     if ($Module -contains "ocr")       { $deployOcr = $true }
@@ -326,6 +329,18 @@ $allParams["deployPrs"]       = $deployPrs
 $allParams["deployCms"]       = $deployCms
 $allParams["deployTicketing"] = $deployTicketing
 
+# Database persistence is opt-in. Once shared-mysql already runs on its Azure Files volume, keep it on
+# even without the switch: dropping the volume would make the database come back empty.
+$persistDb = [bool]$PersistDatabases
+if ($deployStores -and -not $persistDb) {
+    $mountedVolumes = az containerapp show -n "shared-mysql" -g $Resource --query "length(properties.template.volumes[?name=='mysql-data'] || ``[]``)" -o tsv 2>$null
+    if ($mountedVolumes -and [int]$mountedVolumes -gt 0) {
+        $persistDb = $true
+        Write-Host "  shared-mysql already uses its Azure Files volume; keeping database persistence on." -ForegroundColor DarkGray
+    }
+}
+$allParams["persistDatabases"] = $persistDb
+
 # Single-module deployments reuse the shared data stores in the existing managed environment.
 if (-not $deployStores -and ($deployAuth -or $deploySerms -or $deployOcr -or $deployPrs -or $deployCms -or $deployTicketing)) {
     $allParams["externalMysqlHost"]    = "shared-mysql"
@@ -382,10 +397,40 @@ $allParams["brevoTemplateReset"]                      = if ($ext.brevoTemplatePa
 $allParams["brevoTemplateVerify"]                     = if ($ext.brevoTemplateEmailVerification) { [string]$ext.brevoTemplateEmailVerification } else { "6" }
 $allParams["brevoTemplateChanged"]                    = if ($ext.brevoTemplatePasswordChangedConfirmation) { [string]$ext.brevoTemplatePasswordChangedConfirmation } else { "7" }
 
+# Ticketing customer portal (spec 0044): custom domain and customer token enforcement come from config.
+$tsCfg = $cfg.subgroups.ticketing
+$allParams["customerPortalHostname"]      = if ($tsCfg -and $tsCfg.customerPortalHostname) { [string]$tsCfg.customerPortalHostname } else { "" }
+$allParams["customerPortalCertificateId"] = if ($tsCfg -and $tsCfg.customerPortalCertificateId) { [string]$tsCfg.customerPortalCertificateId } else { "" }
+# No certificate id in config (it embeds the subscription id, so it stays out of this public repo and
+# changes on every account rotation): look up the environment's managed certificate for the hostname.
+if ($allParams["customerPortalHostname"] -and -not $allParams["customerPortalCertificateId"]) {
+    $certId = az containerapp env certificate list -g $Resource -n $EnvironmentName --managed-certificates-only `
+        --query "[?properties.subjectName=='$($allParams["customerPortalHostname"])' && properties.provisioningState=='Succeeded'].id | [0]" -o tsv 2>$null
+    if ($certId) {
+        $allParams["customerPortalCertificateId"] = $certId.Trim()
+        Write-Host "  Customer portal certificate found for $($allParams["customerPortalHostname"])." -ForegroundColor DarkGray
+    } else {
+        Write-Host "  No managed certificate for $($allParams["customerPortalHostname"]) yet; the hostname is added without HTTPS binding. Bind it, then redeploy." -ForegroundColor Yellow
+    }
+}
+$allParams["ticketingEdgeEnforce"]        = [bool]($tsCfg -and $tsCfg.edgeEnforce)
+
 # Ingest secrets (skip ghcrUsername/ghcrToken which are already mapped to registryUser/registryPassword)
 foreach ($p in $secrets.PSObject.Properties) {
     if (-not $p.Name.StartsWith('//') -and $p.Name -notin @('ghcrUsername', 'ghcrToken')) {
         $allParams[$p.Name] = $p.Value
+    }
+}
+
+# Ticketing images (c5a5515+) refuse to start without a stable APP_KEY per backend service. Stop here
+# instead of deploying services that crash on boot. Values are never printed, only missing names.
+if ($deployTicketing) {
+    $tsServices = @('ticket-service', 'employee-service', 'customer-service', 'configuration-service',
+        'attachment-service', 'messaging-service', 'notification-service', 'analytics-service', 'ai-service')
+    $tsKeys = $secrets.ticketingAppKeys
+    $missingKeys = @($tsServices | Where-Object { -not $tsKeys -or [string]::IsNullOrWhiteSpace([string]$tsKeys.$_) })
+    if ($missingKeys.Count -gt 0) {
+        throw "secrets.prod.json is missing ticketingAppKeys for: $($missingKeys -join ', '). Copy the live values (az containerapp secret show -g $Resource -n <app> --secret-names app-key) or generate new ones (php artisan key:generate --show)."
     }
 }
 
@@ -460,6 +505,11 @@ if ($deployTicketing -and $appsDeploy.ticketingWebFqdn) {
     }
     $cfg.subgroups.ticketing | Add-Member -NotePropertyName 'webUrl' -NotePropertyValue $fqdns["ticketingWeb"] -Force
 }
+if ($deployTicketing -and $appsDeploy.customerPortalFqdn -and $appsDeploy.customerPortalFqdn.value) {
+    # Spec 0044: the customer portal is NOT routed through auth-proxy; it has its own public address.
+    $fqdns["customerPortal"] = "https://$($appsDeploy.customerPortalFqdn.value)"
+    $cfg.subgroups.ticketing | Add-Member -NotePropertyName 'customerPortalUrl' -NotePropertyValue $fqdns["customerPortal"] -Force
+}
 
 # Save updated config
 $cfg | ConvertTo-Json -Depth 6 | Set-Content -Path $ConfigFile -Encoding utf8
@@ -472,6 +522,9 @@ if ($fqdns.authProxy) {
     Write-Host "  - PRS Module                 : $($fqdns.authProxy)/prs"
     Write-Host "  - CMS Module                 : $($fqdns.authProxy)/cms"
     Write-Host "  - Ticketing Module           : $($fqdns.authProxy)/ticketing"
+    if ($fqdns.customerPortal) {
+        Write-Host "Customer Portal (separate URL, never via auth-proxy): $($fqdns.customerPortal)" -ForegroundColor Cyan
+    }
 } else {
     Write-Host "Subgroup Deployed Successfully!" -ForegroundColor Green
     foreach ($k in $fqdns.Keys) {
