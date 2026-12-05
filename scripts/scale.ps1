@@ -4,7 +4,7 @@ Manage replica scaling for Capstone Azure Container Apps stack.
 
 Modes:
   - Serverless : minReplicas 0 for Web/API/Workers, 1 for DBs (lowest active burn).
-  - WarmDemo   : minReplicas 1 for all apps including Ollama (instant response for presentation).
+  - WarmDemo   : minReplicas 1 for all apps (instant response for presentation).
   - SleepAll   : minReplicas 0 for ALL apps including DBs ($0.00/hr credit burn when idle).
 
 .EXAMPLE

@@ -64,11 +64,17 @@ param supabaseSecretKey string = ''
 @secure()
 param aiServiceApiKey string = ''
 @secure()
+param geminiApiKey string = ''
+@secure()
 param prsApiKey string = ''
 @secure()
 param brevoApiKey string = ''
 @secure()
 param mailPassword string = ''
+@secure()
+param sermsMailUsername string = ''
+@secure()
+param sermsMailPassword string = ''
 @secure()
 param brevoWebhookSecret string = ''
 @secure()
@@ -87,11 +93,16 @@ param supabaseUrl string = ''
 param supabaseBucket string = ''
 param supabaseRegion string = ''
 param supabaseEndpoint string = ''
+param geminiModel string = 'gemini-3.5-flash-lite'
 param brevoBaseUrl string = 'https://api.brevo.com/v3'
 param brevoWebhookHeader string = 'X-Brevo-Webhook-Secret'
 param mailMailer string = 'log'
 param mailFromAddress string = 'noreply@sbsi.tech'
 param mailFromName string = 'SBSI'
+param sermsMailMailer string = 'smtp'
+param sermsMailHost string = 'smtp-relay.brevo.com'
+param sermsMailPort string = '587'
+param sermsMailFromName string = 'SBSI SERMS'
 param emailNotificationsProvider string = 'brevo'
 param frontendUrl string = 'https://sbsi.tech'
 param customDomainHostname string = ''
@@ -165,6 +176,11 @@ var activeMongoHost = deployStores ? stores!.outputs.mongoFqdn : externalMongoHo
 // ---------------------------------------------------------------------------
 // 2. SERMS Module
 // ---------------------------------------------------------------------------
+var sermsCmsContractUrl = deployCms ? 'http://${cms!.outputs.contractManagementFqdn}/api' : (!empty(externalCmsContractUrl) ? '${externalCmsContractUrl}/api/contract' : '')
+var sermsCmsVendorUrl = deployCms ? 'http://${cms!.outputs.vendorManagementFqdn}/api' : (!empty(externalCmsVendorUrl) ? '${externalCmsVendorUrl}/api/vendor' : '')
+var sermsTsApiUrl = deployTicketing ? 'http://${ticketing!.outputs.ticketingGatewayFqdn}/api/ticket' : (!empty(externalTicketingGatewayUrl) ? '${externalTicketingGatewayUrl}/api/ticket' : '')
+var sermsTsReimbursementStatusUrl = !empty(sermsTsApiUrl) ? '${sermsTsApiUrl}/internal/reimbursements/status' : ''
+
 module serms 'modules/serms.bicep' = if (deploySerms) {
   name: 'serms-deploy'
   params: {
@@ -180,16 +196,29 @@ module serms 'modules/serms.bicep' = if (deploySerms) {
     mysqlPassword: mysqlRootPassword
     jwtSecret: jwtSecret
     aiServiceApiKey: aiServiceApiKey
+    internalServiceSecret: internalEncryptionKey
     supabaseAccessKey: supabaseAccessKey
     supabaseSecretKey: supabaseSecretKey
     mysqlHost: activeMysqlHost
     redisHost: activeRedisHost
     authServiceUrl: 'http://auth-api'
     aiServiceUrl: 'http://ocr-api'
+    cmsContractUrl: sermsCmsContractUrl
+    cmsVendorUrl: sermsCmsVendorUrl
+    tsApiUrl: sermsTsApiUrl
+    tsReimbursementStatusUrl: sermsTsReimbursementStatusUrl
     supabaseUrl: supabaseUrl
     supabaseRegion: supabaseRegion
     supabaseBucket: supabaseBucket
     supabaseEndpoint: supabaseEndpoint
+    sermsFrontendUrl: '${frontendUrl}/serms'
+    sermsMailMailer: sermsMailMailer
+    sermsMailHost: sermsMailHost
+    sermsMailPort: sermsMailPort
+    sermsMailUsername: sermsMailUsername
+    sermsMailPassword: sermsMailPassword
+    sermsMailFromAddress: mailFromAddress
+    sermsMailFromName: sermsMailFromName
   }
 }
 
@@ -207,10 +236,11 @@ module ocr 'modules/ocr.bicep' = if (deployOcr) {
     registryPassword: registryPassword
     ocrApiImage: '${imgPrefix}ocr-api:${imageTag}'
     ocrWorkerImage: '${imgPrefix}ocr-api:${imageTag}'
-    ocrOllamaImage: 'docker.io/ollama/ollama:latest'
     sermsApiKey: aiServiceApiKey
     prsApiKey: prsApiKey
     postgresPassword: postgresPassword
+    geminiApiKey: geminiApiKey
+    geminiModel: geminiModel
     redisHost: activeRedisHost
     postgresHost: activePostgresHost
     mongoHost: activeMongoHost
@@ -234,6 +264,7 @@ module prs 'modules/prs.bicep' = if (deployPrs) {
     mysqlPassword: mysqlRootPassword
     jwtSecret: jwtSecret
     prsApiKey: prsApiKey
+    internalServiceSecret: internalEncryptionKey
     mysqlHost: activeMysqlHost
     redisHost: activeRedisHost
     authServiceUrl: 'http://auth-api'
@@ -290,6 +321,7 @@ module ticketing 'modules/ticketing.bicep' = if (deployTicketing) {
     ticketingGatewayImage: '${imgPrefix}ticketing-gateway:${imageTag}'
     mysqlPassword: mysqlRootPassword
     jwtSecret: jwtSecret
+    internalServiceSecret: internalEncryptionKey
     mysqlHost: activeMysqlHost
     redisHost: activeRedisHost
     authServiceUrl: 'http://auth-api'

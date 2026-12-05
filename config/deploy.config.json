@@ -11,8 +11,7 @@
                     "defaultMode":  "Serverless",
                     "webApiMinReplicas":  0,
                     "workerMinReplicas":  0,
-                    "dbMinReplicas":  1,
-                    "ollamaMinReplicas":  0
+                    "dbMinReplicas":  1
                 },
     "modules":  {
                     "core":  true,
@@ -55,12 +54,17 @@
                              "supabaseBucket":  "cash_advances",
                              "supabaseRegion":  "ap-southeast-1",
                              "supabaseEndpoint":  "https://vbabvrcfqcmvvjwmzuwx.storage.supabase.co/storage/v1/s3",
+                             "geminiModel":  "gemini-3.5-flash-lite",
                              "brevoBaseUrl":  "https://api.brevo.com/v3",
                              "brevoWebhookHeader":  "X-Brevo-Webhook-Secret",
                              "frontendUrl":  "https://sbsi.tech",
                              "mailMailer":  "log",
                              "mailFromAddress":  "noreply@sbsi.tech",
                              "mailFromName":  "SBSI",
+                             "sermsMailMailer":  "smtp",
+                             "sermsMailHost":  "smtp-relay.brevo.com",
+                             "sermsMailPort":  "587",
+                             "sermsMailFromName":  "SBSI SERMS",
                              "emailNotificationsProvider":  "brevo",
                              "brevoTemplateWelcomeTempPassword":  "4",
                              "brevoTemplatePasswordReset":  "5",

@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.46.1.21595",
-      "templateHash": "9753834824616969717"
+      "templateHash": "683750079912537781"
     }
   },
   "parameters": {
@@ -46,9 +46,6 @@
     "ocrWorkerImage": {
       "type": "string"
     },
-    "ocrOllamaImage": {
-      "type": "string"
-    },
     "sermsApiKey": {
       "type": "securestring"
     },
@@ -58,6 +55,13 @@
     },
     "postgresPassword": {
       "type": "securestring"
+    },
+    "geminiApiKey": {
+      "type": "securestring"
+    },
+    "geminiModel": {
+      "type": "string",
+      "defaultValue": "gemini-3.5-flash-lite"
     },
     "redisHost": {
       "type": "string"
@@ -82,66 +86,11 @@
     }
   },
   "variables": {
-    "hasRegistry": "[and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser'))))]",
-    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', parameters('registryServer'), 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
+    "hasRegistry": "[and(and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser')))), not(empty(parameters('registryPassword'))))]",
+    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', split(parameters('registryServer'), '/')[0], 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
     "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]"
   },
   "resources": [
-    {
-      "type": "Microsoft.App/containerApps",
-      "apiVersion": "2024-03-01",
-      "name": "ocr-ollama",
-      "location": "[parameters('location')]",
-      "properties": {
-        "managedEnvironmentId": "[parameters('managedEnvironmentId')]",
-        "configuration": {
-          "activeRevisionsMode": "Single",
-          "ingress": {
-            "external": false,
-            "targetPort": 11434,
-            "transport": "http",
-            "allowInsecure": true
-          }
-        },
-        "template": {
-          "containers": [
-            {
-              "name": "ocr-ollama",
-              "image": "[if(not(empty(parameters('ocrOllamaImage'))), parameters('ocrOllamaImage'), 'docker.io/ollama/ollama:latest')]",
-              "command": [
-                "/bin/sh",
-                "-c",
-                "/bin/ollama serve & pid=$!; while ! ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull qwen2.5:1.5b; wait $pid"
-              ],
-              "env": [
-                {
-                  "name": "OLLAMA_HOST",
-                  "value": "0.0.0.0"
-                }
-              ],
-              "resources": {
-                "cpu": "[json('1.0')]",
-                "memory": "2.0Gi"
-              }
-            }
-          ],
-          "scale": {
-            "minReplicas": "[parameters('minReplicas')]",
-            "maxReplicas": 1,
-            "rules": [
-              {
-                "name": "http-scaler",
-                "http": {
-                  "metadata": {
-                    "concurrentRequests": "5"
-                  }
-                }
-              }
-            ]
-          }
-        }
-      }
-    },
     {
       "type": "Microsoft.App/containerApps",
       "apiVersion": "2024-03-01",
@@ -158,7 +107,7 @@
             "allowInsecure": true
           },
           "registries": "[variables('registryConfig')]",
-          "secrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'serms-api-key', 'value', parameters('sermsApiKey')), createObject('name', 'prs-api-key', 'value', parameters('prsApiKey')), createObject('name', 'callback-api-key', 'value', parameters('sermsApiKey')), createObject('name', 'pg-password', 'value', parameters('postgresPassword'))))]"
+          "secrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'serms-api-key', 'value', parameters('sermsApiKey')), createObject('name', 'prs-api-key', 'value', parameters('prsApiKey')), createObject('name', 'callback-api-key', 'value', parameters('sermsApiKey')), createObject('name', 'pg-password', 'value', parameters('postgresPassword')), createObject('name', 'gemini-api-key', 'value', parameters('geminiApiKey'))))]"
         },
         "template": {
           "containers": [
@@ -187,12 +136,16 @@
                   "secretRef": "callback-api-key"
                 },
                 {
-                  "name": "OLLAMA_BASE_URL",
-                  "value": "http://ocr-ollama:11434"
+                  "name": "LLM_PROVIDER",
+                  "value": "gemini"
                 },
                 {
-                  "name": "OLLAMA_MODEL",
-                  "value": "qwen2.5:1.5b"
+                  "name": "GEMINI_API_KEY",
+                  "secretRef": "gemini-api-key"
+                },
+                {
+                  "name": "GEMINI_MODEL",
+                  "value": "[parameters('geminiModel')]"
                 },
                 {
                   "name": "REDIS_URL",
@@ -244,7 +197,7 @@
         "configuration": {
           "activeRevisionsMode": "Single",
           "registries": "[variables('registryConfig')]",
-          "secrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'serms-api-key', 'value', parameters('sermsApiKey')), createObject('name', 'prs-api-key', 'value', parameters('prsApiKey')), createObject('name', 'callback-api-key', 'value', parameters('sermsApiKey')), createObject('name', 'pg-password', 'value', parameters('postgresPassword'))))]"
+          "secrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'serms-api-key', 'value', parameters('sermsApiKey')), createObject('name', 'prs-api-key', 'value', parameters('prsApiKey')), createObject('name', 'callback-api-key', 'value', parameters('sermsApiKey')), createObject('name', 'pg-password', 'value', parameters('postgresPassword')), createObject('name', 'gemini-api-key', 'value', parameters('geminiApiKey'))))]"
         },
         "template": {
           "containers": [
@@ -259,7 +212,7 @@
                 "app.tasks.celery_app",
                 "worker",
                 "--loglevel=info",
-                "--concurrency=1"
+                "--pool=solo"
               ],
               "resources": {
                 "cpu": "[json('1.0')]",
@@ -283,12 +236,16 @@
                   "secretRef": "callback-api-key"
                 },
                 {
-                  "name": "OLLAMA_BASE_URL",
-                  "value": "http://ocr-ollama:11434"
+                  "name": "LLM_PROVIDER",
+                  "value": "gemini"
                 },
                 {
-                  "name": "OLLAMA_MODEL",
-                  "value": "qwen2.5:1.5b"
+                  "name": "GEMINI_API_KEY",
+                  "secretRef": "gemini-api-key"
+                },
+                {
+                  "name": "GEMINI_MODEL",
+                  "value": "[parameters('geminiModel')]"
                 },
                 {
                   "name": "REDIS_URL",
@@ -342,10 +299,6 @@
     "ocrApiFqdn": {
       "type": "string",
       "value": "[reference(resourceId('Microsoft.App/containerApps', 'ocr-api'), '2024-03-01').configuration.ingress.fqdn]"
-    },
-    "ocrOllamaFqdn": {
-      "type": "string",
-      "value": "[reference(resourceId('Microsoft.App/containerApps', 'ocr-ollama'), '2024-03-01').configuration.ingress.fqdn]"
     }
   }
 }

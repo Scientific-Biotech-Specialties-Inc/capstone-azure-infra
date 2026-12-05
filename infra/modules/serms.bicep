@@ -43,9 +43,34 @@ param jwtSecret string
 @secure()
 param aiServiceApiKey string
 @secure()
+param internalServiceSecret string = ''
+@secure()
 param supabaseAccessKey string = ''
 @secure()
 param supabaseSecretKey string = ''
+@secure()
+param sermsMailUsername string = ''
+@secure()
+param sermsMailPassword string = ''
+
+var hasInternalSecret = !empty(internalServiceSecret)
+var internalSecretEntry = hasInternalSecret ? [
+  { name: 'internal-secret', value: internalServiceSecret }
+] : []
+var internalSecretEnv = hasInternalSecret ? [
+  { name: 'INTERNAL_SERVICE_SECRET', secretRef: 'internal-secret' }
+] : []
+
+var hasSermsMailUsername = !empty(sermsMailUsername)
+var hasSermsMailPassword = !empty(sermsMailPassword)
+var sermsMailSecretEntries = concat(
+  hasSermsMailUsername ? [ { name: 'serms-mail-username', value: sermsMailUsername } ] : [],
+  hasSermsMailPassword ? [ { name: 'serms-mail-password', value: sermsMailPassword } ] : []
+)
+var sermsMailSecretEnv = concat(
+  hasSermsMailUsername ? [ { name: 'MAIL_USERNAME', secretRef: 'serms-mail-username' } ] : [],
+  hasSermsMailPassword ? [ { name: 'MAIL_PASSWORD', secretRef: 'serms-mail-password' } ] : []
+)
 
 // Service configs
 param mysqlHost string
@@ -54,10 +79,31 @@ param redisHost string
 param redisPort string = '6379'
 param authServiceUrl string
 param aiServiceUrl string
+param cmsContractUrl string = ''
+param cmsVendorUrl string = ''
+param cmsServiceTimeout string = '20'
+param tsApiUrl string = ''
+param tsReimbursementStatusUrl string = ''
+param tsServiceTimeout string = '10'
 param supabaseUrl string = ''
 param supabaseRegion string = ''
 param supabaseBucket string = ''
 param supabaseEndpoint string = ''
+param sermsFrontendUrl string = 'https://sbsi.tech/serms'
+param sermsMailMailer string = 'smtp'
+param sermsMailHost string = 'smtp-relay.brevo.com'
+param sermsMailPort string = '587'
+param sermsMailFromAddress string = 'noreply@sbsi.tech'
+param sermsMailFromName string = 'SBSI SERMS'
+
+var sermsMailEnv = concat([
+  { name: 'FRONTEND_URL', value: sermsFrontendUrl }
+  { name: 'MAIL_MAILER', value: sermsMailMailer }
+  { name: 'MAIL_HOST', value: sermsMailHost }
+  { name: 'MAIL_PORT', value: sermsMailPort }
+  { name: 'MAIL_FROM_ADDRESS', value: sermsMailFromAddress }
+  { name: 'MAIL_FROM_NAME', value: sermsMailFromName }
+], sermsMailSecretEnv)
 
 // ---------------------------------------------------------------------------
 // serms-web: static Vue build served by nginx (base /serms/, port 80)
@@ -107,7 +153,7 @@ resource sermsApi 'Microsoft.App/containerApps@2024-03-01' = {
       activeRevisionsMode: 'Single'
       ingress: { external: true, targetPort: 8000, transport: 'http', allowInsecure: true }
       registries: registryConfig
-      secrets: concat(registrySecret, [
+      secrets: concat(registrySecret, internalSecretEntry, sermsMailSecretEntries, [
         { name: 'app-key', value: sermsAppKey }
         { name: 'db-password', value: mysqlPassword }
         { name: 'jwt-secret', value: jwtSecret }
@@ -123,7 +169,7 @@ resource sermsApi 'Microsoft.App/containerApps@2024-03-01' = {
           image: sermsApiImage
           args: [ 'php', 'artisan', 'serve', '--host=0.0.0.0', '--port=8000', '--no-reload' ]
           resources: { cpu: json('0.5'), memory: '1.0Gi' }
-          env: [
+          env: concat([
             { name: 'APP_ENV', value: 'production' }
             { name: 'APP_DEBUG', value: 'false' }
             { name: 'APP_KEY', secretRef: 'app-key' }
@@ -146,6 +192,12 @@ resource sermsApi 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AI_SERVICE_API_KEY', secretRef: 'ai-api-key' }
             { name: 'AI_SERVICE_TIMEOUT', value: '60' }
             { name: 'AI_SERVICE_CALLBACK_BASE_URL', value: 'http://serms-api' }
+            { name: 'CMS_CONTRACT_URL', value: cmsContractUrl }
+            { name: 'CMS_VENDOR_URL', value: cmsVendorUrl }
+            { name: 'CMS_SERVICE_TIMEOUT', value: cmsServiceTimeout }
+            { name: 'TS_API_URL', value: tsApiUrl }
+            { name: 'TS_REIMBURSEMENT_STATUS_URL', value: tsReimbursementStatusUrl }
+            { name: 'TS_SERVICE_TIMEOUT', value: tsServiceTimeout }
             { name: 'SUPABASE_STORAGE_DRIVER', value: 's3' }
             { name: 'SUPABASE_URL', value: supabaseUrl }
             { name: 'SUPABASE_REGION', value: supabaseRegion }
@@ -153,7 +205,9 @@ resource sermsApi 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'SUPABASE_ENDPOINT', value: supabaseEndpoint }
             { name: 'SUPABASE_ACCESS_KEY_ID', secretRef: 'supabase-key' }
             { name: 'SUPABASE_SECRET_ACCESS_KEY', secretRef: 'supabase-secret' }
-          ]
+            { name: 'AWS_REQUEST_CHECKSUM_CALCULATION', value: 'when_required' }
+            { name: 'AWS_RESPONSE_CHECKSUM_VALIDATION', value: 'when_required' }
+          ], internalSecretEnv, sermsMailEnv)
         }
       ]
       scale: {
@@ -181,7 +235,7 @@ resource sermsWorker 'Microsoft.App/containerApps@2024-03-01' = {
     configuration: {
       activeRevisionsMode: 'Single'
       registries: registryConfig
-      secrets: concat(registrySecret, [
+      secrets: concat(registrySecret, internalSecretEntry, sermsMailSecretEntries, [
         { name: 'app-key', value: sermsAppKey }
         { name: 'db-password', value: mysqlPassword }
         { name: 'jwt-secret', value: jwtSecret }
@@ -198,7 +252,7 @@ resource sermsWorker 'Microsoft.App/containerApps@2024-03-01' = {
           command: [ 'php' ]
           args: [ 'artisan', 'queue:work', '--sleep=3', '--tries=3' ]
           resources: { cpu: json('0.25'), memory: '0.5Gi' }
-          env: [
+          env: concat([
             { name: 'APP_ENV', value: 'production' }
             { name: 'APP_KEY', secretRef: 'app-key' }
             { name: 'DB_CONNECTION', value: 'mysql' }
@@ -217,9 +271,17 @@ resource sermsWorker 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'JWT_SECRET', secretRef: 'jwt-secret' }
             { name: 'AI_SERVICE_URL', value: aiServiceUrl }
             { name: 'AI_SERVICE_API_KEY', secretRef: 'ai-api-key' }
+            { name: 'CMS_CONTRACT_URL', value: cmsContractUrl }
+            { name: 'CMS_VENDOR_URL', value: cmsVendorUrl }
+            { name: 'CMS_SERVICE_TIMEOUT', value: cmsServiceTimeout }
+            { name: 'TS_API_URL', value: tsApiUrl }
+            { name: 'TS_REIMBURSEMENT_STATUS_URL', value: tsReimbursementStatusUrl }
+            { name: 'TS_SERVICE_TIMEOUT', value: tsServiceTimeout }
             { name: 'SUPABASE_ACCESS_KEY_ID', secretRef: 'supabase-key' }
             { name: 'SUPABASE_SECRET_ACCESS_KEY', secretRef: 'supabase-secret' }
-          ]
+            { name: 'AWS_REQUEST_CHECKSUM_CALCULATION', value: 'when_required' }
+            { name: 'AWS_RESPONSE_CHECKSUM_VALIDATION', value: 'when_required' }
+          ], internalSecretEnv, sermsMailEnv)
         }
       ]
       scale: {

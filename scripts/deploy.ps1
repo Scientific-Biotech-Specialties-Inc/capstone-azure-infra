@@ -334,21 +334,21 @@ if (-not $deployStores -and ($deployAuth -or $deploySerms -or $deployOcr -or $de
     $allParams["externalMongoHost"]    = "shared-mongo"
 }
 
-# External Subgroup URLs from config
-$sub = $cfg.subgroups
-$allParams["externalSermsWebUrl"]          = if ($sub.serms.webUrl) { $sub.serms.webUrl } else { "" }
-$allParams["externalSermsApiUrl"]          = if ($sub.serms.apiUrl) { $sub.serms.apiUrl } else { "" }
-$allParams["externalPrsWebUrl"]            = if ($sub.prs.webUrl) { $sub.prs.webUrl } else { "" }
-$allParams["externalPrsApiUrl"]            = if ($sub.prs.apiUrl) { $sub.prs.apiUrl } else { "" }
-$allParams["externalCmsWebUrl"]            = if ($sub.cms.webUrl) { $sub.cms.webUrl } else { "" }
-$allParams["externalCmsVendorUrl"]         = if ($sub.cms.vendorUrl) { $sub.cms.vendorUrl } else { "" }
-$allParams["externalCmsContractUrl"]       = if ($sub.cms.contractUrl) { $sub.cms.contractUrl } else { "" }
-$allParams["externalCmsSearchUrl"]         = if ($sub.cms.searchUrl) { $sub.cms.searchUrl } else { "" }
-$allParams["externalCmsNotificationUrl"]   = if ($sub.cms.notificationUrl) { $sub.cms.notificationUrl } else { "" }
-$allParams["externalCmsAiUrl"]             = if ($sub.cms.aiUrl) { $sub.cms.aiUrl } else { "" }
-$allParams["externalCmsAnalyticsUrl"]      = if ($sub.cms.analyticsUrl) { $sub.cms.analyticsUrl } else { "" }
-$allParams["externalTicketingWebUrl"]      = if ($sub.ticketing.webUrl) { $sub.ticketing.webUrl } else { "" }
-$allParams["externalTicketingGatewayUrl"]  = if ($sub.ticketing.gatewayUrl) { $sub.ticketing.gatewayUrl } else { "" }
+# External Subgroup URLs from config (avoid $sub which collides with [string]$Sub param)
+$subgroups = $cfg.subgroups
+$allParams["externalSermsWebUrl"]          = if ($subgroups.serms.webUrl) { $subgroups.serms.webUrl } else { "" }
+$allParams["externalSermsApiUrl"]          = if ($subgroups.serms.apiUrl) { $subgroups.serms.apiUrl } else { "" }
+$allParams["externalPrsWebUrl"]            = if ($subgroups.prs.webUrl) { $subgroups.prs.webUrl } else { "" }
+$allParams["externalPrsApiUrl"]            = if ($subgroups.prs.apiUrl) { $subgroups.prs.apiUrl } else { "" }
+$allParams["externalCmsWebUrl"]            = if ($subgroups.cms.webUrl) { $subgroups.cms.webUrl } else { "" }
+$allParams["externalCmsVendorUrl"]         = if ($subgroups.cms.vendorUrl) { $subgroups.cms.vendorUrl } else { "" }
+$allParams["externalCmsContractUrl"]       = if ($subgroups.cms.contractUrl) { $subgroups.cms.contractUrl } else { "" }
+$allParams["externalCmsSearchUrl"]         = if ($subgroups.cms.searchUrl) { $subgroups.cms.searchUrl } else { "" }
+$allParams["externalCmsNotificationUrl"]   = if ($subgroups.cms.notificationUrl) { $subgroups.cms.notificationUrl } else { "" }
+$allParams["externalCmsAiUrl"]             = if ($subgroups.cms.aiUrl) { $subgroups.cms.aiUrl } else { "" }
+$allParams["externalCmsAnalyticsUrl"]      = if ($subgroups.cms.analyticsUrl) { $subgroups.cms.analyticsUrl } else { "" }
+$allParams["externalTicketingWebUrl"]      = if ($subgroups.ticketing.webUrl) { $subgroups.ticketing.webUrl } else { "" }
+$allParams["externalTicketingGatewayUrl"]  = if ($subgroups.ticketing.gatewayUrl) { $subgroups.ticketing.gatewayUrl } else { "" }
 
 # Third party configs
 $ext = $cfg.externalServices
@@ -356,6 +356,7 @@ $allParams["supabaseUrl"]                              = if ($ext.supabaseUrl) {
 $allParams["supabaseBucket"]                           = if ($ext.supabaseBucket) { $ext.supabaseBucket } else { "" }
 $allParams["supabaseRegion"]                           = if ($ext.supabaseRegion) { $ext.supabaseRegion } else { "" }
 $allParams["supabaseEndpoint"]                         = if ($ext.supabaseEndpoint) { $ext.supabaseEndpoint } else { "" }
+$allParams["geminiModel"]                              = if ($ext.geminiModel) { $ext.geminiModel } else { "gemini-3.5-flash-lite" }
 $allParams["brevoBaseUrl"]                             = if ($ext.brevoBaseUrl) { $ext.brevoBaseUrl } else { "https://api.brevo.com/v3" }
 $allParams["brevoWebhookHeader"]                       = if ($ext.brevoWebhookHeader) { $ext.brevoWebhookHeader } else { "X-Brevo-Webhook-Secret" }
 $allParams["frontendUrl"]                              = if ($ext.frontendUrl) { $ext.frontendUrl } else { "https://sbsi.tech" }
@@ -371,6 +372,10 @@ if ($deployAuth) {
 $allParams["mailMailer"]                               = if ($ext.mailMailer) { $ext.mailMailer } else { "log" }
 $allParams["mailFromAddress"]                          = if ($ext.mailFromAddress) { $ext.mailFromAddress } else { "noreply@sbsi.tech" }
 $allParams["mailFromName"]                             = if ($ext.mailFromName) { $ext.mailFromName } else { "SBSI" }
+$allParams["sermsMailMailer"]                          = if ($ext.sermsMailMailer) { $ext.sermsMailMailer } else { "smtp" }
+$allParams["sermsMailHost"]                            = if ($ext.sermsMailHost) { $ext.sermsMailHost } else { "smtp-relay.brevo.com" }
+$allParams["sermsMailPort"]                            = if ($ext.sermsMailPort) { [string]$ext.sermsMailPort } else { "587" }
+$allParams["sermsMailFromName"]                        = if ($ext.sermsMailFromName) { $ext.sermsMailFromName } else { "SBSI SERMS" }
 $allParams["emailNotificationsProvider"]               = if ($ext.emailNotificationsProvider) { $ext.emailNotificationsProvider } else { "brevo" }
 $allParams["brevoTemplateWelcome"]                    = if ($ext.brevoTemplateWelcomeTempPassword) { [string]$ext.brevoTemplateWelcomeTempPassword } else { "4" }
 $allParams["brevoTemplateReset"]                      = if ($ext.brevoTemplatePasswordReset) { [string]$ext.brevoTemplatePasswordReset } else { "5" }

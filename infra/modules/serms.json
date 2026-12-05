@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.46.1.21595",
-      "templateHash": "789901580332928729"
+      "templateHash": "17398611106888922470"
     }
   },
   "parameters": {
@@ -58,6 +58,10 @@
     "aiServiceApiKey": {
       "type": "securestring"
     },
+    "internalServiceSecret": {
+      "type": "securestring",
+      "defaultValue": ""
+    },
     "supabaseAccessKey": {
       "type": "securestring",
       "defaultValue": ""
@@ -86,6 +90,30 @@
     "aiServiceUrl": {
       "type": "string"
     },
+    "cmsContractUrl": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "cmsVendorUrl": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "cmsServiceTimeout": {
+      "type": "string",
+      "defaultValue": "20"
+    },
+    "tsApiUrl": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "tsReimbursementStatusUrl": {
+      "type": "string",
+      "defaultValue": ""
+    },
+    "tsServiceTimeout": {
+      "type": "string",
+      "defaultValue": "10"
+    },
     "supabaseUrl": {
       "type": "string",
       "defaultValue": ""
@@ -104,9 +132,12 @@
     }
   },
   "variables": {
-    "hasRegistry": "[and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser'))))]",
-    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', parameters('registryServer'), 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
-    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]"
+    "hasRegistry": "[and(and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser')))), not(empty(parameters('registryPassword'))))]",
+    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', split(parameters('registryServer'), '/')[0], 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
+    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]",
+    "hasInternalSecret": "[not(empty(parameters('internalServiceSecret')))]",
+    "internalSecretEntry": "[if(variables('hasInternalSecret'), createArray(createObject('name', 'internal-secret', 'value', parameters('internalServiceSecret'))), createArray())]",
+    "internalSecretEnv": "[if(variables('hasInternalSecret'), createArray(createObject('name', 'INTERNAL_SERVICE_SECRET', 'secretRef', 'internal-secret')), createArray())]"
   },
   "resources": [
     {
@@ -171,7 +202,7 @@
             "allowInsecure": true
           },
           "registries": "[variables('registryConfig')]",
-          "secrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'app-key', 'value', parameters('sermsAppKey')), createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret')), createObject('name', 'ai-api-key', 'value', parameters('aiServiceApiKey')), createObject('name', 'supabase-key', 'value', parameters('supabaseAccessKey')), createObject('name', 'supabase-secret', 'value', parameters('supabaseSecretKey'))))]"
+          "secrets": "[concat(variables('registrySecret'), variables('internalSecretEntry'), createArray(createObject('name', 'app-key', 'value', parameters('sermsAppKey')), createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret')), createObject('name', 'ai-api-key', 'value', parameters('aiServiceApiKey')), createObject('name', 'supabase-key', 'value', parameters('supabaseAccessKey')), createObject('name', 'supabase-secret', 'value', parameters('supabaseSecretKey'))))]"
         },
         "template": {
           "containers": [
@@ -190,124 +221,7 @@
                 "cpu": "[json('0.5')]",
                 "memory": "1.0Gi"
               },
-              "env": [
-                {
-                  "name": "APP_ENV",
-                  "value": "production"
-                },
-                {
-                  "name": "APP_DEBUG",
-                  "value": "false"
-                },
-                {
-                  "name": "APP_KEY",
-                  "secretRef": "app-key"
-                },
-                {
-                  "name": "DB_CONNECTION",
-                  "value": "mysql"
-                },
-                {
-                  "name": "DB_HOST",
-                  "value": "[parameters('mysqlHost')]"
-                },
-                {
-                  "name": "DB_PORT",
-                  "value": "[parameters('mysqlPort')]"
-                },
-                {
-                  "name": "DB_DATABASE",
-                  "value": "serms"
-                },
-                {
-                  "name": "DB_USERNAME",
-                  "value": "root"
-                },
-                {
-                  "name": "DB_PASSWORD",
-                  "secretRef": "db-password"
-                },
-                {
-                  "name": "REDIS_HOST",
-                  "value": "[parameters('redisHost')]"
-                },
-                {
-                  "name": "REDIS_PORT",
-                  "value": "[parameters('redisPort')]"
-                },
-                {
-                  "name": "REDIS_CLIENT",
-                  "value": "predis"
-                },
-                {
-                  "name": "CACHE_STORE",
-                  "value": "redis"
-                },
-                {
-                  "name": "QUEUE_CONNECTION",
-                  "value": "database"
-                },
-                {
-                  "name": "SERMS_SERVICE_ROLE",
-                  "value": "api"
-                },
-                {
-                  "name": "AUTH_SERVICE_URL",
-                  "value": "[parameters('authServiceUrl')]"
-                },
-                {
-                  "name": "JWT_SECRET",
-                  "secretRef": "jwt-secret"
-                },
-                {
-                  "name": "JWT_PUBLIC_KEY_PATH",
-                  "value": "storage/oauth-public.key"
-                },
-                {
-                  "name": "AI_SERVICE_URL",
-                  "value": "[parameters('aiServiceUrl')]"
-                },
-                {
-                  "name": "AI_SERVICE_API_KEY",
-                  "secretRef": "ai-api-key"
-                },
-                {
-                  "name": "AI_SERVICE_TIMEOUT",
-                  "value": "60"
-                },
-                {
-                  "name": "AI_SERVICE_CALLBACK_BASE_URL",
-                  "value": "http://serms-api"
-                },
-                {
-                  "name": "SUPABASE_STORAGE_DRIVER",
-                  "value": "s3"
-                },
-                {
-                  "name": "SUPABASE_URL",
-                  "value": "[parameters('supabaseUrl')]"
-                },
-                {
-                  "name": "SUPABASE_REGION",
-                  "value": "[parameters('supabaseRegion')]"
-                },
-                {
-                  "name": "SUPABASE_BUCKET",
-                  "value": "[parameters('supabaseBucket')]"
-                },
-                {
-                  "name": "SUPABASE_ENDPOINT",
-                  "value": "[parameters('supabaseEndpoint')]"
-                },
-                {
-                  "name": "SUPABASE_ACCESS_KEY_ID",
-                  "secretRef": "supabase-key"
-                },
-                {
-                  "name": "SUPABASE_SECRET_ACCESS_KEY",
-                  "secretRef": "supabase-secret"
-                }
-              ]
+              "env": "[concat(createArray(createObject('name', 'APP_ENV', 'value', 'production'), createObject('name', 'APP_DEBUG', 'value', 'false'), createObject('name', 'APP_KEY', 'secretRef', 'app-key'), createObject('name', 'DB_CONNECTION', 'value', 'mysql'), createObject('name', 'DB_HOST', 'value', parameters('mysqlHost')), createObject('name', 'DB_PORT', 'value', parameters('mysqlPort')), createObject('name', 'DB_DATABASE', 'value', 'serms'), createObject('name', 'DB_USERNAME', 'value', 'root'), createObject('name', 'DB_PASSWORD', 'secretRef', 'db-password'), createObject('name', 'REDIS_HOST', 'value', parameters('redisHost')), createObject('name', 'REDIS_PORT', 'value', parameters('redisPort')), createObject('name', 'REDIS_CLIENT', 'value', 'predis'), createObject('name', 'CACHE_STORE', 'value', 'redis'), createObject('name', 'QUEUE_CONNECTION', 'value', 'database'), createObject('name', 'SERMS_SERVICE_ROLE', 'value', 'api'), createObject('name', 'AUTH_SERVICE_URL', 'value', parameters('authServiceUrl')), createObject('name', 'JWT_SECRET', 'secretRef', 'jwt-secret'), createObject('name', 'JWT_PUBLIC_KEY_PATH', 'value', 'storage/oauth-public.key'), createObject('name', 'AI_SERVICE_URL', 'value', parameters('aiServiceUrl')), createObject('name', 'AI_SERVICE_API_KEY', 'secretRef', 'ai-api-key'), createObject('name', 'AI_SERVICE_TIMEOUT', 'value', '60'), createObject('name', 'AI_SERVICE_CALLBACK_BASE_URL', 'value', 'http://serms-api'), createObject('name', 'CMS_CONTRACT_URL', 'value', parameters('cmsContractUrl')), createObject('name', 'CMS_VENDOR_URL', 'value', parameters('cmsVendorUrl')), createObject('name', 'CMS_SERVICE_TIMEOUT', 'value', parameters('cmsServiceTimeout')), createObject('name', 'TS_API_URL', 'value', parameters('tsApiUrl')), createObject('name', 'TS_REIMBURSEMENT_STATUS_URL', 'value', parameters('tsReimbursementStatusUrl')), createObject('name', 'TS_SERVICE_TIMEOUT', 'value', parameters('tsServiceTimeout')), createObject('name', 'SUPABASE_STORAGE_DRIVER', 'value', 's3'), createObject('name', 'SUPABASE_URL', 'value', parameters('supabaseUrl')), createObject('name', 'SUPABASE_REGION', 'value', parameters('supabaseRegion')), createObject('name', 'SUPABASE_BUCKET', 'value', parameters('supabaseBucket')), createObject('name', 'SUPABASE_ENDPOINT', 'value', parameters('supabaseEndpoint')), createObject('name', 'SUPABASE_ACCESS_KEY_ID', 'secretRef', 'supabase-key'), createObject('name', 'SUPABASE_SECRET_ACCESS_KEY', 'secretRef', 'supabase-secret'), createObject('name', 'AWS_REQUEST_CHECKSUM_CALCULATION', 'value', 'when_required'), createObject('name', 'AWS_RESPONSE_CHECKSUM_VALIDATION', 'value', 'when_required')), variables('internalSecretEnv'))]"
             }
           ],
           "scale": {
@@ -337,7 +251,7 @@
         "configuration": {
           "activeRevisionsMode": "Single",
           "registries": "[variables('registryConfig')]",
-          "secrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'app-key', 'value', parameters('sermsAppKey')), createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret')), createObject('name', 'ai-api-key', 'value', parameters('aiServiceApiKey')), createObject('name', 'supabase-key', 'value', parameters('supabaseAccessKey')), createObject('name', 'supabase-secret', 'value', parameters('supabaseSecretKey'))))]"
+          "secrets": "[concat(variables('registrySecret'), variables('internalSecretEntry'), createArray(createObject('name', 'app-key', 'value', parameters('sermsAppKey')), createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret')), createObject('name', 'ai-api-key', 'value', parameters('aiServiceApiKey')), createObject('name', 'supabase-key', 'value', parameters('supabaseAccessKey')), createObject('name', 'supabase-secret', 'value', parameters('supabaseSecretKey'))))]"
         },
         "template": {
           "containers": [
@@ -357,88 +271,7 @@
                 "cpu": "[json('0.25')]",
                 "memory": "0.5Gi"
               },
-              "env": [
-                {
-                  "name": "APP_ENV",
-                  "value": "production"
-                },
-                {
-                  "name": "APP_KEY",
-                  "secretRef": "app-key"
-                },
-                {
-                  "name": "DB_CONNECTION",
-                  "value": "mysql"
-                },
-                {
-                  "name": "DB_HOST",
-                  "value": "[parameters('mysqlHost')]"
-                },
-                {
-                  "name": "DB_PORT",
-                  "value": "[parameters('mysqlPort')]"
-                },
-                {
-                  "name": "DB_DATABASE",
-                  "value": "serms"
-                },
-                {
-                  "name": "DB_USERNAME",
-                  "value": "root"
-                },
-                {
-                  "name": "DB_PASSWORD",
-                  "secretRef": "db-password"
-                },
-                {
-                  "name": "REDIS_HOST",
-                  "value": "[parameters('redisHost')]"
-                },
-                {
-                  "name": "REDIS_PORT",
-                  "value": "[parameters('redisPort')]"
-                },
-                {
-                  "name": "REDIS_CLIENT",
-                  "value": "predis"
-                },
-                {
-                  "name": "CACHE_STORE",
-                  "value": "redis"
-                },
-                {
-                  "name": "QUEUE_CONNECTION",
-                  "value": "database"
-                },
-                {
-                  "name": "SERMS_SERVICE_ROLE",
-                  "value": "worker"
-                },
-                {
-                  "name": "AUTH_SERVICE_URL",
-                  "value": "[parameters('authServiceUrl')]"
-                },
-                {
-                  "name": "JWT_SECRET",
-                  "secretRef": "jwt-secret"
-                },
-                {
-                  "name": "AI_SERVICE_URL",
-                  "value": "[parameters('aiServiceUrl')]"
-                },
-                {
-                  "name": "AI_SERVICE_API_KEY",
-                  "secretRef": "ai-api-key"
-                },
-                {
-                  "name": "SUPABASE_ACCESS_KEY_ID",
-                  "secretRef": "supabase-key"
-                },
-                {
-                  "name": "SUPABASE_SECRET_ACCESS_KEY",
-                  "secretRef": "supabase-secret"
-                }
-              ]
+              "env": "[concat(createArray(createObject('name', 'APP_ENV', 'value', 'production'), createObject('name', 'APP_KEY', 'secretRef', 'app-key'), createObject('name', 'DB_CONNECTION', 'value', 'mysql'), createObject('name', 'DB_HOST', 'value', parameters('mysqlHost')), createObject('name', 'DB_PORT', 'value', parameters('mysqlPort')), createObject('name', 'DB_DATABASE', 'value', 'serms'), createObject('name', 'DB_USERNAME', 'value', 'root'), createObject('name', 'DB_PASSWORD', 'secretRef', 'db-password'), createObject('name', 'REDIS_HOST', 'value', parameters('redisHost')), createObject('name', 'REDIS_PORT', 'value', parameters('redisPort')), createObject('name', 'REDIS_CLIENT', 'value', 'predis'), createObject('name', 'CACHE_STORE', 'value', 'redis'), createObject('name', 'QUEUE_CONNECTION', 'value', 'database'), createObject('name', 'SERMS_SERVICE_ROLE', 'value', 'worker'), createObject('name', 'AUTH_SERVICE_URL', 'value', parameters('authServiceUrl')), createObject('name', 'JWT_SECRET', 'secretRef', 'jwt-secret'), createObject('name', 'AI_SERVICE_URL', 'value', parameters('aiServiceUrl')), createObject('name', 'AI_SERVICE_API_KEY', 'secretRef', 'ai-api-key'), createObject('name', 'CMS_CONTRACT_URL', 'value', parameters('cmsContractUrl')), createObject('name', 'CMS_VENDOR_URL', 'value', parameters('cmsVendorUrl')), createObject('name', 'CMS_SERVICE_TIMEOUT', 'value', parameters('cmsServiceTimeout')), createObject('name', 'TS_API_URL', 'value', parameters('tsApiUrl')), createObject('name', 'TS_REIMBURSEMENT_STATUS_URL', 'value', parameters('tsReimbursementStatusUrl')), createObject('name', 'TS_SERVICE_TIMEOUT', 'value', parameters('tsServiceTimeout')), createObject('name', 'SUPABASE_ACCESS_KEY_ID', 'secretRef', 'supabase-key'), createObject('name', 'SUPABASE_SECRET_ACCESS_KEY', 'secretRef', 'supabase-secret'), createObject('name', 'AWS_REQUEST_CHECKSUM_CALCULATION', 'value', 'when_required'), createObject('name', 'AWS_RESPONSE_CHECKSUM_VALIDATION', 'value', 'when_required')), variables('internalSecretEnv'))]"
             }
           ],
           "scale": {

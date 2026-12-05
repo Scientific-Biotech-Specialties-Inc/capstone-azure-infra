@@ -1,4 +1,4 @@
-// ocr.bicep — OCR Pipeline (FastAPI, Celery worker, Ollama LLM)
+// ocr.bicep — OCR Pipeline (FastAPI, Celery worker, Google Gemini LLM)
 
 @description('Region — must match the Managed Environment region.')
 param location string
@@ -32,7 +32,6 @@ var registrySecret = hasRegistry ? [
 // Images
 param ocrApiImage string
 param ocrWorkerImage string
-param ocrOllamaImage string
 
 // Secrets
 @secure()
@@ -41,6 +40,11 @@ param sermsApiKey string
 param prsApiKey string = ''
 @secure()
 param postgresPassword string
+@secure()
+param geminiApiKey string
+
+// LLM config
+param geminiModel string = 'gemini-3.5-flash-lite'
 
 // Service configs
 param redisHost string
@@ -49,48 +53,6 @@ param postgresHost string
 param postgresPort string = '5432'
 param mongoHost string
 param mongoPort string = '27017'
-
-// ---------------------------------------------------------------------------
-// ocr-ollama: Local LLM service
-// ---------------------------------------------------------------------------
-resource ollama 'Microsoft.App/containerApps@2024-03-01' = {
-  name: 'ocr-ollama'
-  location: location
-  properties: {
-    managedEnvironmentId: managedEnvironmentId
-    configuration: {
-      activeRevisionsMode: 'Single'
-      ingress: { external: false, targetPort: 11434, transport: 'http', allowInsecure: true }
-    }
-    template: {
-      containers: [
-        {
-          name: 'ocr-ollama'
-          image: !empty(ocrOllamaImage) ? ocrOllamaImage : 'docker.io/ollama/ollama:latest'
-          command: [
-            '/bin/sh'
-            '-c'
-            '/bin/ollama serve & pid=$!; while ! ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull qwen2.5:1.5b; wait $pid'
-          ]
-          env: [
-            { name: 'OLLAMA_HOST', value: '0.0.0.0' }
-          ]
-          resources: { cpu: json('1.0'), memory: '2.0Gi' }
-        }
-      ]
-      scale: {
-        minReplicas: minReplicas
-        maxReplicas: 1
-        rules: [
-          {
-            name: 'http-scaler'
-            http: { metadata: { concurrentRequests: '5' } }
-          }
-        ]
-      }
-    }
-  }
-}
 
 // ---------------------------------------------------------------------------
 // ocr-api: FastAPI REST API
@@ -109,6 +71,7 @@ resource ocrApi 'Microsoft.App/containerApps@2024-03-01' = {
         { name: 'prs-api-key', value: prsApiKey }
         { name: 'callback-api-key', value: sermsApiKey }
         { name: 'pg-password', value: postgresPassword }
+        { name: 'gemini-api-key', value: geminiApiKey }
       ])
     }
     template: {
@@ -122,8 +85,9 @@ resource ocrApi 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'SERMS_API_KEY', secretRef: 'serms-api-key' }
             { name: 'PRS_API_KEY', secretRef: 'prs-api-key' }
             { name: 'CALLBACK_API_KEY', secretRef: 'callback-api-key' }
-            { name: 'OLLAMA_BASE_URL', value: 'http://ocr-ollama:11434' }
-            { name: 'OLLAMA_MODEL', value: 'qwen2.5:1.5b' }
+            { name: 'LLM_PROVIDER', value: 'gemini' }
+            { name: 'GEMINI_API_KEY', secretRef: 'gemini-api-key' }
+            { name: 'GEMINI_MODEL', value: geminiModel }
             { name: 'REDIS_URL', value: 'redis://${redisHost}:${redisPort}/0' }
             { name: 'MONGODB_URL', value: 'mongodb://${mongoHost}:${mongoPort}' }
             { name: 'MONGODB_DATABASE', value: 'ocr_pipeline' }
@@ -162,6 +126,7 @@ resource ocrWorker 'Microsoft.App/containerApps@2024-03-01' = {
         { name: 'prs-api-key', value: prsApiKey }
         { name: 'callback-api-key', value: sermsApiKey }
         { name: 'pg-password', value: postgresPassword }
+        { name: 'gemini-api-key', value: geminiApiKey }
       ])
     }
     template: {
@@ -170,15 +135,17 @@ resource ocrWorker 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'ocr-worker'
           image: ocrWorkerImage
           command: [ 'celery' ]
-          args: [ '-A', 'app.tasks.celery_app', 'worker', '--loglevel=info', '--concurrency=1' ]
+          // --pool=solo runs single-process in MainProcess, avoiding prefork's 4s UP handshake timeout and double RAM footprint
+          args: [ '-A', 'app.tasks.celery_app', 'worker', '--loglevel=info', '--pool=solo' ]
           resources: { cpu: json('1.0'), memory: '2.0Gi' }
           env: [
             { name: 'APP_ENV', value: 'production' }
             { name: 'SERMS_API_KEY', secretRef: 'serms-api-key' }
             { name: 'PRS_API_KEY', secretRef: 'prs-api-key' }
             { name: 'CALLBACK_API_KEY', secretRef: 'callback-api-key' }
-            { name: 'OLLAMA_BASE_URL', value: 'http://ocr-ollama:11434' }
-            { name: 'OLLAMA_MODEL', value: 'qwen2.5:1.5b' }
+            { name: 'LLM_PROVIDER', value: 'gemini' }
+            { name: 'GEMINI_API_KEY', secretRef: 'gemini-api-key' }
+            { name: 'GEMINI_MODEL', value: geminiModel }
             { name: 'REDIS_URL', value: 'redis://${redisHost}:${redisPort}/0' }
             { name: 'MONGODB_URL', value: 'mongodb://${mongoHost}:${mongoPort}' }
             { name: 'MONGODB_DATABASE', value: 'ocr_pipeline' }
@@ -210,4 +177,3 @@ resource ocrWorker 'Microsoft.App/containerApps@2024-03-01' = {
 }
 
 output ocrApiFqdn string = ocrApi.properties.configuration.ingress.fqdn
-output ocrOllamaFqdn string = ollama.properties.configuration.ingress.fqdn

@@ -42,6 +42,16 @@ param mysqlPassword string = ''
 param jwtSecret string = ''
 @secure()
 param prsApiKey string = ''
+@secure()
+param internalServiceSecret string = ''
+
+var hasInternalSecret = !empty(internalServiceSecret)
+var internalSecretEntry = hasInternalSecret ? [
+  { name: 'internal-secret', value: internalServiceSecret }
+] : []
+var internalSecretEnv = hasInternalSecret ? [
+  { name: 'INTERNAL_SERVICE_SECRET', secretRef: 'internal-secret' }
+] : []
 
 param mysqlHost string = ''
 param mysqlPort string = '3306'
@@ -98,7 +108,7 @@ resource prsApi 'Microsoft.App/containerApps@2024-03-01' = {
       activeRevisionsMode: 'Single'
       ingress: { external: true, targetPort: 8000, transport: 'http', allowInsecure: true }
       registries: registryConfig
-      secrets: concat(registrySecret, [
+      secrets: concat(registrySecret, internalSecretEntry, [
         { name: 'app-key', value: !empty(prsAppKey) ? prsAppKey : 'base64:default_key' }
         { name: 'db-password', value: mysqlPassword }
         { name: 'jwt-secret', value: jwtSecret }
@@ -111,7 +121,7 @@ resource prsApi 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'prs-api'
           image: prsApiImage
           resources: { cpu: json('0.5'), memory: '1.0Gi' }
-          env: [
+          env: concat([
             { name: 'APP_ENV', value: 'production' }
             { name: 'APP_KEY', secretRef: 'app-key' }
             { name: 'DB_CONNECTION', value: 'mysql' }
@@ -125,7 +135,7 @@ resource prsApi 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'AUTH_SERVICE_URL', value: authServiceUrl }
             { name: 'OCR_SERVICE_URL', value: ocrServiceUrl }
             { name: 'PRS_API_KEY', secretRef: 'prs-api-key' }
-          ]
+          ], internalSecretEnv)
         }
       ]
       scale: {

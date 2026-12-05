@@ -142,20 +142,25 @@ jobs:
             LOCATION=$(az containerapp env show -g "$RG" -n "$ENV" --query location -o tsv)
             cms_params+=(externalMysqlHost=shared-mysql externalRedisHost=shared-redis externalPostgresHost=shared-postgres externalMongoHost=shared-mongo)
           fi
-          if [ "$DEPLOY_AUTH" = true ] && [ "$DEPLOY_CMS" = false ]; then
-            # A core redeploy must keep the CMS routes already configured on the gateway.
-            cms_routes=$(az containerapp list -g "$RG" --query "[?name=='auth-proxy'].properties.template.containers[].env[] | [?starts_with(name, 'CMS_')].[name,value]" -o tsv)
+          if [ "$DEPLOY_AUTH" = true ]; then
+            # A core redeploy must keep external subgroup routes already configured on the gateway.
+            proxy_routes=$(az containerapp list -g "$RG" --query "[?name=='auth-proxy'].properties.template.containers[].env[] | [?starts_with(name, 'CMS_') || starts_with(name, 'PRS_') || starts_with(name, 'TICKETING_')].[name,value]" -o tsv)
             while IFS=$'\t' read -r name url; do
+              [ "$url" = "http://127.0.0.1:59999" ] && continue
               case "$name" in
-                CMS_WEB_URL) cms_params+=("externalCmsWebUrl=$url") ;;
-                CMS_VENDOR_URL) cms_params+=("externalCmsVendorUrl=$url") ;;
-                CMS_CONTRACT_URL) cms_params+=("externalCmsContractUrl=$url") ;;
-                CMS_SEARCH_URL) cms_params+=("externalCmsSearchUrl=$url") ;;
-                CMS_NOTIFICATION_URL) cms_params+=("externalCmsNotificationUrl=$url") ;;
-                CMS_AI_URL) cms_params+=("externalCmsAiUrl=$url") ;;
-                CMS_ANALYTICS_URL) cms_params+=("externalCmsAnalyticsUrl=$url") ;;
+                CMS_WEB_URL) [ "$DEPLOY_CMS" = false ] && cms_params+=("externalCmsWebUrl=$url") ;;
+                CMS_VENDOR_URL) [ "$DEPLOY_CMS" = false ] && cms_params+=("externalCmsVendorUrl=$url") ;;
+                CMS_CONTRACT_URL) [ "$DEPLOY_CMS" = false ] && cms_params+=("externalCmsContractUrl=$url") ;;
+                CMS_SEARCH_URL) [ "$DEPLOY_CMS" = false ] && cms_params+=("externalCmsSearchUrl=$url") ;;
+                CMS_NOTIFICATION_URL) [ "$DEPLOY_CMS" = false ] && cms_params+=("externalCmsNotificationUrl=$url") ;;
+                CMS_AI_URL) [ "$DEPLOY_CMS" = false ] && cms_params+=("externalCmsAiUrl=$url") ;;
+                CMS_ANALYTICS_URL) [ "$DEPLOY_CMS" = false ] && cms_params+=("externalCmsAnalyticsUrl=$url") ;;
+                PRS_WEB_URL) [ "$DEPLOY_PRS" = false ] && cms_params+=("externalPrsWebUrl=$url") ;;
+                PRS_API_URL) [ "$DEPLOY_PRS" = false ] && cms_params+=("externalPrsApiUrl=$url") ;;
+                TICKETING_WEB_URL) [ "$DEPLOY_TICKETING" = false ] && cms_params+=("externalTicketingWebUrl=$url") ;;
+                TICKETING_GATEWAY_URL) [ "$DEPLOY_TICKETING" = false ] && cms_params+=("externalTicketingGatewayUrl=$url") ;;
               esac
-            done <<< "$cms_routes"
+            done <<< "$proxy_routes"
 
             # Preserve any custom domain + managed certificate already bound to auth-proxy
             domain_info=$(az containerapp hostname list -n auth-proxy -g "$RG" --query "[0].[name,certificateId]" -o tsv 2>/dev/null || true)
@@ -183,8 +188,11 @@ jobs:
                supabaseAccessKey="${{ secrets.SUPABASE_ACCESS_KEY }}" \
                supabaseSecretKey="${{ secrets.SUPABASE_SECRET_KEY }}" \
                aiServiceApiKey="${{ secrets.AI_SERVICE_API_KEY }}" \
+               geminiApiKey="${{ secrets.GEMINI_API_KEY }}" \
                prsApiKey="${{ secrets.PRS_API_KEY }}" \
                brevoApiKey="${{ secrets.BREVO_API_KEY }}" \
                brevoWebhookSecret="${{ secrets.BREVO_WEBHOOK_SECRET }}" \
                mailPassword="${{ secrets.MAIL_PASSWORD }}" \
+               sermsMailUsername="${{ secrets.SERMS_MAIL_USERNAME }}" \
+               sermsMailPassword="${{ secrets.SERMS_MAIL_PASSWORD }}" \
                "${cms_params[@]}"

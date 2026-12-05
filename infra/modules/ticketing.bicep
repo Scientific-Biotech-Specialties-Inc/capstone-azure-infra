@@ -38,6 +38,16 @@ param ticketingGatewayImage string = 'docker.io/library/nginx:alpine'
 param mysqlPassword string = ''
 @secure()
 param jwtSecret string = ''
+@secure()
+param internalServiceSecret string = ''
+
+var hasInternalSecret = !empty(internalServiceSecret)
+var internalSecretEntry = hasInternalSecret ? [
+  { name: 'internal-secret', value: internalServiceSecret }
+] : []
+var internalSecretEnv = hasInternalSecret ? [
+  { name: 'INTERNAL_SERVICE_SECRET', secretRef: 'internal-secret' }
+] : []
 
 param mysqlHost string = ''
 param redisHost string = ''
@@ -91,7 +101,7 @@ resource ticketingGateway 'Microsoft.App/containerApps@2024-03-01' = {
       activeRevisionsMode: 'Single'
       ingress: { external: true, targetPort: 80, transport: 'http', allowInsecure: true }
       registries: registryConfig
-      secrets: concat(registrySecret, [
+      secrets: concat(registrySecret, internalSecretEntry, [
         { name: 'db-password', value: mysqlPassword }
         { name: 'jwt-secret', value: jwtSecret }
       ])
@@ -102,7 +112,7 @@ resource ticketingGateway 'Microsoft.App/containerApps@2024-03-01' = {
           name: 'ticketing-gateway'
           image: ticketingGatewayImage
           resources: { cpu: json('0.5'), memory: '1.0Gi' }
-          env: [
+          env: concat([
             { name: 'APP_ENV', value: 'production' }
             { name: 'DB_HOST', value: mysqlHost }
             { name: 'DB_DATABASE', value: 'ticketing' }
@@ -110,7 +120,7 @@ resource ticketingGateway 'Microsoft.App/containerApps@2024-03-01' = {
             { name: 'REDIS_HOST', value: redisHost }
             { name: 'AUTH_SERVICE_URL', value: authServiceUrl }
             { name: 'JWT_SECRET', secretRef: 'jwt-secret' }
-          ]
+          ], internalSecretEnv)
         }
       ]
       scale: {

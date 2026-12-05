@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.46.1.21595",
-      "templateHash": "10635733181876505896"
+      "templateHash": "15419279873520808926"
     }
   },
   "parameters": {
@@ -64,6 +64,10 @@
       "type": "securestring",
       "defaultValue": ""
     },
+    "internalServiceSecret": {
+      "type": "securestring",
+      "defaultValue": ""
+    },
     "mysqlHost": {
       "type": "string",
       "defaultValue": ""
@@ -90,9 +94,12 @@
     }
   },
   "variables": {
-    "hasRegistry": "[and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser'))))]",
-    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', parameters('registryServer'), 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
-    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]"
+    "hasRegistry": "[and(and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser')))), not(empty(parameters('registryPassword'))))]",
+    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', split(parameters('registryServer'), '/')[0], 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
+    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]",
+    "hasInternalSecret": "[not(empty(parameters('internalServiceSecret')))]",
+    "internalSecretEntry": "[if(variables('hasInternalSecret'), createArray(createObject('name', 'internal-secret', 'value', parameters('internalServiceSecret'))), createArray())]",
+    "internalSecretEnv": "[if(variables('hasInternalSecret'), createArray(createObject('name', 'INTERNAL_SERVICE_SECRET', 'secretRef', 'internal-secret')), createArray())]"
   },
   "resources": [
     {
@@ -157,7 +164,7 @@
             "allowInsecure": true
           },
           "registries": "[variables('registryConfig')]",
-          "secrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'app-key', 'value', if(not(empty(parameters('prsAppKey'))), parameters('prsAppKey'), 'base64:default_key')), createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret')), createObject('name', 'prs-api-key', 'value', parameters('prsApiKey'))))]"
+          "secrets": "[concat(variables('registrySecret'), variables('internalSecretEntry'), createArray(createObject('name', 'app-key', 'value', if(not(empty(parameters('prsAppKey'))), parameters('prsAppKey'), 'base64:default_key')), createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret')), createObject('name', 'prs-api-key', 'value', parameters('prsApiKey'))))]"
         },
         "template": {
           "containers": [
@@ -168,60 +175,7 @@
                 "cpu": "[json('0.5')]",
                 "memory": "1.0Gi"
               },
-              "env": [
-                {
-                  "name": "APP_ENV",
-                  "value": "production"
-                },
-                {
-                  "name": "APP_KEY",
-                  "secretRef": "app-key"
-                },
-                {
-                  "name": "DB_CONNECTION",
-                  "value": "mysql"
-                },
-                {
-                  "name": "DB_HOST",
-                  "value": "[parameters('mysqlHost')]"
-                },
-                {
-                  "name": "DB_PORT",
-                  "value": "[parameters('mysqlPort')]"
-                },
-                {
-                  "name": "DB_DATABASE",
-                  "value": "prs"
-                },
-                {
-                  "name": "DB_USERNAME",
-                  "value": "root"
-                },
-                {
-                  "name": "DB_PASSWORD",
-                  "secretRef": "db-password"
-                },
-                {
-                  "name": "REDIS_HOST",
-                  "value": "[parameters('redisHost')]"
-                },
-                {
-                  "name": "REDIS_PORT",
-                  "value": "[parameters('redisPort')]"
-                },
-                {
-                  "name": "AUTH_SERVICE_URL",
-                  "value": "[parameters('authServiceUrl')]"
-                },
-                {
-                  "name": "OCR_SERVICE_URL",
-                  "value": "[parameters('ocrServiceUrl')]"
-                },
-                {
-                  "name": "PRS_API_KEY",
-                  "secretRef": "prs-api-key"
-                }
-              ]
+              "env": "[concat(createArray(createObject('name', 'APP_ENV', 'value', 'production'), createObject('name', 'APP_KEY', 'secretRef', 'app-key'), createObject('name', 'DB_CONNECTION', 'value', 'mysql'), createObject('name', 'DB_HOST', 'value', parameters('mysqlHost')), createObject('name', 'DB_PORT', 'value', parameters('mysqlPort')), createObject('name', 'DB_DATABASE', 'value', 'prs'), createObject('name', 'DB_USERNAME', 'value', 'root'), createObject('name', 'DB_PASSWORD', 'secretRef', 'db-password'), createObject('name', 'REDIS_HOST', 'value', parameters('redisHost')), createObject('name', 'REDIS_PORT', 'value', parameters('redisPort')), createObject('name', 'AUTH_SERVICE_URL', 'value', parameters('authServiceUrl')), createObject('name', 'OCR_SERVICE_URL', 'value', parameters('ocrServiceUrl')), createObject('name', 'PRS_API_KEY', 'secretRef', 'prs-api-key')), variables('internalSecretEnv'))]"
             }
           ],
           "scale": {

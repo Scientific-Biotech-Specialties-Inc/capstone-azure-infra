@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.46.1.21595",
-      "templateHash": "8595106044645829954"
+      "templateHash": "13095918260669600089"
     }
   },
   "parameters": {
@@ -56,6 +56,10 @@
       "type": "securestring",
       "defaultValue": ""
     },
+    "internalServiceSecret": {
+      "type": "securestring",
+      "defaultValue": ""
+    },
     "mysqlHost": {
       "type": "string",
       "defaultValue": ""
@@ -70,9 +74,12 @@
     }
   },
   "variables": {
-    "hasRegistry": "[and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser'))))]",
-    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', parameters('registryServer'), 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
-    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]"
+    "hasRegistry": "[and(and(not(empty(parameters('registryServer'))), not(empty(parameters('registryUser')))), not(empty(parameters('registryPassword'))))]",
+    "registryConfig": "[if(variables('hasRegistry'), createArray(createObject('server', split(parameters('registryServer'), '/')[0], 'username', parameters('registryUser'), 'passwordSecretRef', 'reg-pass')), createArray())]",
+    "registrySecret": "[if(variables('hasRegistry'), createArray(createObject('name', 'reg-pass', 'value', parameters('registryPassword'))), createArray())]",
+    "hasInternalSecret": "[not(empty(parameters('internalServiceSecret')))]",
+    "internalSecretEntry": "[if(variables('hasInternalSecret'), createArray(createObject('name', 'internal-secret', 'value', parameters('internalServiceSecret'))), createArray())]",
+    "internalSecretEnv": "[if(variables('hasInternalSecret'), createArray(createObject('name', 'INTERNAL_SERVICE_SECRET', 'secretRef', 'internal-secret')), createArray())]"
   },
   "resources": [
     {
@@ -137,7 +144,7 @@
             "allowInsecure": true
           },
           "registries": "[variables('registryConfig')]",
-          "secrets": "[concat(variables('registrySecret'), createArray(createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret'))))]"
+          "secrets": "[concat(variables('registrySecret'), variables('internalSecretEntry'), createArray(createObject('name', 'db-password', 'value', parameters('mysqlPassword')), createObject('name', 'jwt-secret', 'value', parameters('jwtSecret'))))]"
         },
         "template": {
           "containers": [
@@ -148,36 +155,7 @@
                 "cpu": "[json('0.5')]",
                 "memory": "1.0Gi"
               },
-              "env": [
-                {
-                  "name": "APP_ENV",
-                  "value": "production"
-                },
-                {
-                  "name": "DB_HOST",
-                  "value": "[parameters('mysqlHost')]"
-                },
-                {
-                  "name": "DB_DATABASE",
-                  "value": "ticketing"
-                },
-                {
-                  "name": "DB_PASSWORD",
-                  "secretRef": "db-password"
-                },
-                {
-                  "name": "REDIS_HOST",
-                  "value": "[parameters('redisHost')]"
-                },
-                {
-                  "name": "AUTH_SERVICE_URL",
-                  "value": "[parameters('authServiceUrl')]"
-                },
-                {
-                  "name": "JWT_SECRET",
-                  "secretRef": "jwt-secret"
-                }
-              ]
+              "env": "[concat(createArray(createObject('name', 'APP_ENV', 'value', 'production'), createObject('name', 'DB_HOST', 'value', parameters('mysqlHost')), createObject('name', 'DB_DATABASE', 'value', 'ticketing'), createObject('name', 'DB_PASSWORD', 'secretRef', 'db-password'), createObject('name', 'REDIS_HOST', 'value', parameters('redisHost')), createObject('name', 'AUTH_SERVICE_URL', 'value', parameters('authServiceUrl')), createObject('name', 'JWT_SECRET', 'secretRef', 'jwt-secret')), variables('internalSecretEnv'))]"
             }
           ],
           "scale": {
