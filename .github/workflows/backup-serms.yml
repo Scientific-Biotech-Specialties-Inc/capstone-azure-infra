@@ -1,0 +1,46 @@
+name: backup-serms
+
+# SERMS backup routine: Full weekly (Sunday SGT) + Differential daily (Mon-Sat).
+# GitHub Actions is only the clock/hands - backup DATA lives in Azure Blob
+# (container "serms-backups", see infra/modules/stores.bicep + docs/SERMS_BACKUP.md).
+# 18:00 UTC = 02:00 SGT next day; scripts/backup-serms.sh picks full vs differential
+# by Singapore date, so GitHub's approximate cron timing stays correct.
+on:
+  schedule:
+    - cron: '0 18 * * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'auto = Sunday full / Mon-Sat differential (SGT)'
+        required: true
+        default: 'auto'
+        type: choice
+        options:
+          - auto
+          - full
+          - differential
+
+permissions:
+  id-token: write
+  contents: read
+
+env:
+  RG: rg-capstone
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC, same secrets as deploy-infra)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Run SERMS backup (Full Sunday SGT, Differential Mon-Sat)
+        env:
+          BACKUP_MODE: ${{ github.event.inputs.mode || 'auto' }}
+        run: bash scripts/backup-serms.sh "$BACKUP_MODE"
