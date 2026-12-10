@@ -17,6 +17,7 @@ set -euo pipefail
 
 RG="${RG:-rg-capstone}"
 MYSQL_APP="${MYSQL_APP:-shared-mysql}"
+export RG MYSQL_APP # exec_mysql's script(1) inner shell expands these
 DB="${DB:-serms}"
 CONTAINER="${CONTAINER:-serms-backups}"
 STORAGE_ACCOUNT="${STORAGE_ACCOUNT:-}" # empty = resolve the capst* account in $RG
@@ -57,13 +58,22 @@ exec_mysql() {
   # az containerapp exec runs no shell (verified live): wrap in sh -c so
   # $MYSQL_ROOT_PASSWORD expands from the container env remotely.
   # Retries: ACA exec intermittently returns ClusterExecFailure 500 (verified live).
-  local out err attempt
+  # script(1) allocates a pty: az exec crashes with termios 'Inappropriate ioctl'
+  # when stdin is not a TTY (GitHub Actions). Falls back to plain az where absent.
+  local out err attempt rc
   err=$(mktemp)
+  export AZ_EXEC_CMD="$1"
   for attempt in 1 2 3; do
-    if out=$(az containerapp exec -n "$MYSQL_APP" -g "$RG" --command "sh -c \"$1\"" 2>"$err"); then
+    rc=0
+    if command -v script >/dev/null 2>&1; then
+      out=$(script -qec 'az containerapp exec -n "$MYSQL_APP" -g "$RG" --command "sh -c \"$AZ_EXEC_CMD\""' /dev/null </dev/null 2>"$err") || rc=$?
+    else
+      out=$(az containerapp exec -n "$MYSQL_APP" -g "$RG" --command "sh -c \"$1\"" 2>"$err") || rc=$?
+    fi
+    if [ $rc -eq 0 ]; then
       case "$out" in
         *ClusterExecFailure*) ;;
-        *) rm -f "$err"; printf '%s\n' "$out"; return 0 ;;
+        *) rm -f "$err"; printf '%s\n' "$out" | tr -d '\r'; return 0 ;;
       esac
     fi
     echo "az exec attempt $attempt failed, retrying..." >&2
@@ -128,10 +138,10 @@ run_full() {
   ts=$(date -u +%Y%m%d-%H%M%S)
   exec_mysql "mysql -uroot -p\$MYSQL_ROOT_PASSWORD -N -e 'FLUSH BINARY LOGS;'" >/dev/null
   pos=$(exec_mysql "mysql -uroot -p\$MYSQL_ROOT_PASSWORD -N -e 'SHOW MASTER STATUS;'" \
-        | grep -vE '^(INFO:|WARNING:)' | grep -oE 'mysql-bin\.[0-9]+' | head -n1 || true)
+        | grep -vE '^(INFO:|WARNING:|mysql: \[Warning\]|mysqldump: \[Warning\])' | grep -oE 'mysql-bin\.[0-9]+' | head -n1 || true)
   [ -n "$pos" ] || fail "no binlog position - is binlog enabled? Redeploy stores.bicep (enableMysqlBinlog) first"
   exec_mysql "mysqldump -uroot -p\$MYSQL_ROOT_PASSWORD --single-transaction --routines --triggers --databases $DB" \
-    | grep -vE '^(INFO:|WARNING:)' > "$WORKDIR/full.sql" || fail "mysqldump failed (is $MYSQL_APP running?)"
+    | grep -vE '^(INFO:|WARNING:|mysql: \[Warning\]|mysqldump: \[Warning\])' > "$WORKDIR/full.sql" || fail "mysqldump failed (is $MYSQL_APP running?)"
   grep -q 'MySQL dump' "$WORKDIR/full.sql" || fail "dump looks wrong (no 'MySQL dump' header) - refusing to upload"
   gzip -9 "$WORKDIR/full.sql"
   blob="full/${DB}-full-${ts}.sql.gz"
@@ -154,7 +164,7 @@ run_differential() {
 
   exec_mysql "mysql -uroot -p\$MYSQL_ROOT_PASSWORD -N -e 'FLUSH BINARY LOGS;'" >/dev/null
   all=$(exec_mysql "mysql -uroot -p\$MYSQL_ROOT_PASSWORD -N -e 'SHOW BINARY LOGS;'" \
-        | grep -vE '^(INFO:|WARNING:)' | grep -oE 'mysql-bin\.[0-9]+' || true)
+        | grep -vE '^(INFO:|WARNING:|mysql: \[Warning\]|mysqldump: \[Warning\])' | grep -oE 'mysql-bin\.[0-9]+' || true)
   completed=$(printf '%s\n' "$all" | sed '$d') # last line is the new empty active binlog
   cand=$(binlogs_since "$since" $completed || true)
 
@@ -165,7 +175,7 @@ run_differential() {
     cand_paths=$(printf '%s\n' $cand | sed 's|^|/var/lib/mysql/|' | tr '\n' ' ' | sed 's/ *$//')
     # shellcheck disable=SC2086 # $cand_paths is a deliberate word list of binlog paths
     exec_mysql "LD_LIBRARY_PATH=/tmp/mysqltools/lib /tmp/mysqltools/bin/mysqlbinlog --database=$DB $cand_paths" \
-      | grep -vE '^(INFO:|WARNING:)' > "$WORKDIR/diff.sql" || fail "mysqlbinlog failed for: $cand"
+      | grep -vE '^(INFO:|WARNING:|mysql: \[Warning\]|mysqldump: \[Warning\])' > "$WORKDIR/diff.sql" || fail "mysqlbinlog failed for: $cand"
     grep -qE 'BINLOG|^# at ' "$WORKDIR/diff.sql" || fail "differential looks wrong - refusing to upload"
   fi
   gzip -9 "$WORKDIR/diff.sql"
