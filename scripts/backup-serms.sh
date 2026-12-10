@@ -57,18 +57,23 @@ exec_mysql() {
   # az containerapp exec runs no shell (verified live): wrap in sh -c so
   # $MYSQL_ROOT_PASSWORD expands from the container env remotely.
   # Retries: ACA exec intermittently returns ClusterExecFailure 500 (verified live).
-  local out attempt
+  local out err attempt
+  err=$(mktemp)
   for attempt in 1 2 3; do
-    if out=$(az containerapp exec -n "$MYSQL_APP" -g "$RG" --command "sh -c \"$1\"" 2>/dev/null); then
+    if out=$(az containerapp exec -n "$MYSQL_APP" -g "$RG" --command "sh -c \"$1\"" 2>"$err"); then
       case "$out" in
         *ClusterExecFailure*) ;;
-        *) printf '%s\n' "$out"; return 0 ;;
+        *) rm -f "$err"; printf '%s\n' "$out"; return 0 ;;
       esac
     fi
     echo "az exec attempt $attempt failed, retrying..." >&2
     sleep 5
   done
-  printf '%s\n' "$out"
+  echo "--- last az exec stderr ---" >&2
+  tail -20 "$err" >&2
+  echo "--- last az exec stdout ---" >&2
+  printf '%s\n' "$out" >&2
+  rm -f "$err"
   return 1
 }
 
