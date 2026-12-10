@@ -46,20 +46,34 @@ param persistMongo bool = false
 @description('Size of each database file share in GiB.')
 param dataShareQuotaGiB int = 5
 
+@description('Enable MySQL binary logging on shared-mysql so SERMS differential backups (scripts/backup-serms.sh) can replay changes since the last full dump. 7-day binlog expiry matches the weekly full cycle.')
+param enableMysqlBinlog bool = true
+
+@description('Deploy the backup storage account + serms-backups Blob container (SERMS backup data lives in Azure Blob; the schedule lives in GitHub Actions).')
+param enableSermsBackupStorage bool = true
+
 // ---------------------------------------------------------------------------
 // Persistent storage (Azure Files) for database data directories
 // ---------------------------------------------------------------------------
 // Without this, data lives inside the container and is erased whenever the replica stops.
 // Name follows Axiom A-06 (deterministic, never hardcoded) so account rotation needs no config.
 var persistAny = persistMysql || persistMongo
+var deployStorageAccount = persistAny || enableSermsBackupStorage
+var sermsBackupContainerName = 'serms-backups'
 var storageAccountName = 'capst${uniqueString(subscription().subscriptionId, resourceGroup().id)}'
+
+var mysqlArgs = enableMysqlBinlog ? [
+  '--server-id=1'
+  '--log-bin=mysql-bin'
+  '--binlog-expire-logs-seconds=604800'
+] : []
 var managedEnvironmentName = last(split(managedEnvironmentId, '/'))
 
 // mysql:8.0 and mongo:7 both run as uid/gid 999. SMB shares cannot chown, so the mount presents
 // every file as owned by 999. nobrl avoids SMB byte-range lock errors from the database engines.
 var dbMountOptions = 'uid=999,gid=999,dir_mode=0750,file_mode=0640,mfsymlinks,nobrl,cache=none'
 
-resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = if (persistAny) {
+resource storageAccount 'Microsoft.Storage/storageAccounts@2023-05-01' = if (deployStorageAccount) {
   name: storageAccountName
   location: location
   kind: 'StorageV2'
@@ -88,6 +102,18 @@ resource mongoShare 'Microsoft.Storage/storageAccounts/fileServices/shares@2023-
   parent: fileService
   name: 'mongo-data'
   properties: { shareQuota: dataShareQuotaGiB }
+}
+
+// SERMS backups: private Blob container. Dumps contain expense data — never public, never in Git.
+resource blobService 'Microsoft.Storage/storageAccounts/blobServices@2023-05-01' = if (deployStorageAccount) {
+  parent: storageAccount
+  name: 'default'
+}
+
+resource sermsBackupContainer 'Microsoft.Storage/storageAccounts/blobServices/containers@2023-05-01' = if (deployStorageAccount) {
+  parent: blobService
+  name: sermsBackupContainerName
+  properties: { publicAccess: 'None' }
 }
 
 resource managedEnvironment 'Microsoft.App/managedEnvironments@2024-03-01' existing = {
@@ -141,6 +167,7 @@ resource mysqlDb 'Microsoft.App/containerApps@2024-03-01' = {
         {
           name: 'shared-mysql'
           image: mysqlImage
+          args: mysqlArgs
           resources: { cpu: json('0.5'), memory: '1.0Gi' }
           env: [
             { name: 'MYSQL_ROOT_PASSWORD', secretRef: 'root-password' }
@@ -264,4 +291,6 @@ output mysqlFqdn string = 'shared-mysql'
 output redisFqdn string = 'shared-redis'
 output postgresFqdn string = 'shared-postgres'
 output mongoFqdn string = 'shared-mongo'
-output dataStorageAccountName string = persistAny ? storageAccount.name : ''
+output dataStorageAccountName string = deployStorageAccount ? storageAccount.name : ''
+output backupStorageAccountName string = enableSermsBackupStorage ? storageAccount.name : ''
+output backupContainerName string = enableSermsBackupStorage ? sermsBackupContainerName : ''
